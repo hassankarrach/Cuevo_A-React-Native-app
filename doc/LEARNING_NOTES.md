@@ -1359,3 +1359,10 @@ Home video overlay revised by user: bright brand-orange wash at 76% plus peach/t
 - Profile surface (2026-11-27): both profile screens share a full-page white surface through ProfileLayout, including the safe area and header. Removed the inset card background/fade and centralized 20-point horizontal content padding so the cover, identity, fields and user details align.
 
 - Profile identity row (2026-11-27): shared header accepts optional subtitle and nameAction props. Other profiles supply username and the existing friend-request control beside the name; own profile retains its editable header. Avatar has an 8-point left inset.
+
+## Optional assistant engine — 2026-11-28
+
+- Isolated on feature/ai-assistant in a separate worktree; uncommitted main work remains untouched.
+- Function calling is a request/result loop: the model chooses a named function, TypeScript executes it and returns the result for the next response. The first tool reads a supplied room snapshot; no new database is needed.
+- Dependency injection passes the model caller and room getter as arguments. Ordinary TypeScript stays separate from native views, and tests can exercise conversation context without API quota.
+- This slice adds no chat UI, key persistence, backend changes or mutations.
