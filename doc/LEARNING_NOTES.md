@@ -1366,3 +1366,10 @@ Home video overlay revised by user: bright brand-orange wash at 76% plus peach/t
 - Function calling is a request/result loop: the model chooses a named function, TypeScript executes it and returns the result for the next response. The first tool reads a supplied room snapshot; no new database is needed.
 - Dependency injection passes the model caller and room getter as arguments. Ordinary TypeScript stays separate from native views, and tests can exercise conversation context without API quota.
 - This slice adds no chat UI, key persistence, backend changes or mutations.
+
+## Assistant modal shell — 2026-11-28
+
+- Home has a floating sparkle button above the tab bar. Conditional rendering mounts the full-screen Modal on open and unmounts it on close, resetting this initial draft/chat UI.
+- Modal is a native presentation above navigation. KeyboardAvoidingView adjusts the composer for the keyboard; safe-area insets protect controls from device cutouts.
+- TextInput uses React state. Suggestions fill the input; Send adds a local user bubble. Gemini is not connected in this UI slice.
+- Uncommitted main work is preserved in the named stash `main work preserved before AI assistant branch 2026-11-28` while the original checkout runs feature/ai-assistant.
