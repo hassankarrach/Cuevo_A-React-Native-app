@@ -1,7 +1,7 @@
 import { useAppColors, type AppColors } from '../../../theme/useAppColors';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { getMockAccount } from '../../../data/mockAccounts';
 import { type Playlist } from '../../../data/mockPlaylists';
@@ -20,7 +20,7 @@ export default function PlaylistCard({ playlist: source }: { playlist: Playlist 
     collaborators: source.collaboratorIds.length,
   };
   return (
-    <Pressable style={styles.card} accessibilityRole="button" onPress={() => router.push({ pathname: '/playlist/[id]', params: { id: playlist.id } })}
+    <Pressable style={styles.card} accessibilityRole="button" onPress={() => { Keyboard.dismiss(); router.push({ pathname: '/playlist/[id]', params: { id: playlist.id } }); }}
       accessibilityLabel={`Playlist, ${playlist.name}, by ${playlist.creator}, ${playlist.tracks} tracks, ${playlist.collaborators} collaborators, ${playlist.private ? 'private' : 'public'}.`}>
       {playlist.private && <View style={styles.visibility} pointerEvents="none">
         <Ionicons name="lock-closed" size={18} color={colors.textSecondary} accessible={false} />

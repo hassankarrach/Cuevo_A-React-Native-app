@@ -18,6 +18,8 @@ import { useLocalProfile } from '../../state/ProfileContext';
 import { showToast } from '../../utils/toast';
 import { colors } from '../../theme/colors';
 import { fonts } from '../../theme/fonts';
+import { isServerRoomId } from '../../api/serverRooms';
+import ServerRoomScreen from './ServerRoomScreen';
 import RoomQueue from './components/RoomQueue';
 import { queueSongId, rankedTracks } from '../../state/roomQueue';
 import RoomParticipants from './components/RoomParticipants';
@@ -38,6 +40,7 @@ export default function RoomScreen() {
 
   const { id } = useLocalSearchParams<{ id: string }>();
   const { rooms } = useMockRooms();
+  if (isServerRoomId(id)) return <ServerRoomScreen key={id} id={id} />;
   if (!rooms[id]) return <SafeAreaView style={styles.screen}><Pressable onPress={() => router.replace('/rooms')} style={styles.back} accessibilityRole="button" accessibilityLabel="Back to rooms"><Ionicons name="arrow-back" size={24} color={colors.text} /></Pressable><Text style={styles.hostTitle}>Room unavailable</Text></SafeAreaView>;
   return <RoomPreview key={id} id={id} />;
 }

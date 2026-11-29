@@ -156,14 +156,17 @@ export class SessionManager {
     if (account.id !== session.account.id || !account.profileCompleted) throw new Error('Unable to confirm profile setup.');
     await this.save({ ...session, account });
   });
-  authenticatedRequest = (path: string, options: Omit<RequestOptions, 'accessToken'> = {}) => this.run(async () => {
+  authenticatedRequest = (path: string, options: Omit<RequestOptions, 'accessToken'> = {}, expectedAccountId?: string) => this.run(async () => {
+    if (expectedAccountId && this.session?.account.id !== expectedAccountId) throw new ApiError('Account changed. Review the action again.', 'ACCOUNT_CHANGED', 0);
     const session = await this.ensureSession();
+    if (expectedAccountId && session.account.id !== expectedAccountId) throw new ApiError('Account changed. Review the action again.', 'ACCOUNT_CHANGED', 0);
     try { return await this.request(path, { ...options, accessToken: session.accessToken }); }
     catch (error) {
       if (error instanceof ApiError && error.status === 401) await this.clear();
       throw error;
     }
   });
+  requestForAccount = (accountId: string, path: string, options: Omit<RequestOptions, 'accessToken'> = {}) => this.authenticatedRequest(path, options, accountId);
   logout = () => this.run(async () => {
     const session = this.session;
     await this.clear();

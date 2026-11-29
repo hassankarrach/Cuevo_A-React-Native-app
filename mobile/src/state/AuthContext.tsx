@@ -34,5 +34,5 @@ export function useAuth() {
   const manager = useContext(Context);
   if (!manager) throw new Error('AuthProvider is required');
   const snapshot = useSyncExternalStore(manager.subscribe, manager.getSnapshot, manager.getSnapshot);
-  return { ...snapshot, login: manager.login, changePassword: manager.changePassword, googleLogin: manager.googleLogin, linkGoogle: manager.linkGoogle, unlinkGoogle: manager.unlinkGoogle, logout: manager.logout, retry: manager.initialize, request: manager.authenticatedRequest, completeProfile: manager.completeProfile };
+  return { ...snapshot, login: manager.login, changePassword: manager.changePassword, googleLogin: manager.googleLogin, linkGoogle: manager.linkGoogle, unlinkGoogle: manager.unlinkGoogle, logout: manager.logout, retry: manager.initialize, request: manager.authenticatedRequest, requestForAccount: manager.requestForAccount, completeProfile: manager.completeProfile };
 }

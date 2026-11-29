@@ -1359,3 +1359,149 @@ Home video overlay revised by user: bright brand-orange wash at 76% plus peach/t
 - Profile surface (2026-11-27): both profile screens share a full-page white surface through ProfileLayout, including the safe area and header. Removed the inset card background/fade and centralized 20-point horizontal content padding so the cover, identity, fields and user details align.
 
 - Profile identity row (2026-11-27): shared header accepts optional subtitle and nameAction props. Other profiles supply username and the existing friend-request control beside the name; own profile retains its editable header. Avatar has an 8-point left inset.
+
+## Optional assistant engine — 2026-11-28
+
+- Isolated on feature/ai-assistant in a separate worktree; uncommitted main work remains untouched.
+- Function calling is a request/result loop: the model chooses a named function, TypeScript executes it and returns the result for the next response. The first tool reads a supplied room snapshot; no new database is needed.
+- Dependency injection passes the model caller and room getter as arguments. Ordinary TypeScript stays separate from native views, and tests can exercise conversation context without API quota.
+- This slice adds no chat UI, key persistence, backend changes or mutations.
+
+## Assistant modal shell — 2026-11-28
+
+- Home has a floating sparkle button above the tab bar. Conditional rendering mounts the full-screen Modal on open and unmounts it on close, resetting this initial draft/chat UI.
+- Modal is a native presentation above navigation. KeyboardAvoidingView adjusts the composer for the keyboard; safe-area insets protect controls from device cutouts.
+- TextInput uses React state. Suggestions fill the input; Send adds a local user bubble. Gemini is not connected in this UI slice.
+- Uncommitted main work is preserved in the named stash `main work preserved before AI assistant branch 2026-11-28` while the original checkout runs feature/ai-assistant.
+
+## Assistant chat connection — 2026-11-29
+
+- Send now awaits the existing Gemini function-call loop, rendering model replies separately from user bubbles. React state drives loading/errors; a ref blocks duplicate submissions immediately, before React rerenders. Failed turns restore the draft without committing model history.
+- AbortController cancels requests on close or fresh chat. Account-keyed mounting clears conversation and temporary key when identity changes. The key stays in modal memory, never storage or public environment variables.
+- Room search reads only display fields from the current app snapshot, excluding ended rooms and private rooms where the current role is visitor. This remains local snapshot discovery, not server-wide room search.
+
+- Assistant environment loading (2026-11-29): removed the key input and read EXPO_PUBLIC_GEMINI_API_KEY using Expo’s static process.env syntax. The value lives in ignored mobile/.env.local; a full reload picks up changes. Expo public variables are embedded in the client bundle, so this is local-demo configuration only.
+
+- Assistant placement trial (2026-11-29): moved the sparkle button from Home into the shared tab layout, immediately left of Add. Both use the same 58-point gradient circle, border, shadow and pressed feedback. The tab pill reserves space for both controls; keeping the modal state in the layout makes the assistant available across all three tabs.
+
+- Assistant placement follow-up (2026-11-29): sparkle now anchors to the bottom-left, Add stays bottom-right, and the tab pill uses equal 94-point side insets between the two buttons.
+
+- Bottom navigation spacing (2026-11-29): widened the center tab pill by reducing its side insets from 94 to 86 points, tightening each gap from 16 to 8 points while preserving both circular buttons.
+
+## Assistant as main content — 2026-11-29
+
+- AssistantScreen replaces the native Modal with a normal flex page at /assistant inside the main Expo Router tabs. Like a nested route on the web, it changes the content slot while the shared top navbar stays mounted. A hidden registered tab supplies routing; the bottom tab pill and both action buttons hide on this route. Close returns Home.
+- The composer matches the bottom menu’s 60-point minimum height, 30-point corners, glass colors, 1.5-point border, blur and shadow. KeyboardAvoidingView measures the content’s screen offset so the fixed top navbar is accounted for. Pending requests cancel on route blur; account-keyed mounting keeps chat history scoped to identity.
+
+- Assistant page cleanup (2026-11-29): chat uses a white background and removes its secondary title, sparkle and new-conversation control. The shared navbar and chat Close control remain.
+
+- Orb blending trial (2026-11-29): the empty chat now previews orb.gif with selectable Difference, Exclusion, Screen, Lighten and Normal modes on white. mixBlendMode sits on the image wrapper; isolation confines blending to its white surface. Difference/Exclusion invert a dark background toward white and cyan toward warm orange; Screen/Lighten on pure white remove the orb too. Original GIF is unchanged.
+
+- Orb blue/white trial (2026-11-29): added a Blue option using Difference followed by an isolated cyan Hue layer, then a small brightness lift to clip the inverted near-black corners to white. This retains a cool hue without editing the GIF. Other blend modes remain available for comparison. Typecheck/lint pass; simulator shows blue, though the account overlay obscured full edge inspection.
+
+- Assistant MP4 orb (2026-11-29): replaced the GIF blend experiment with the supplied white-background orb.mp4 and removed the mode selector. expo-video loops it muted in its original 4:3 ratio. Focus/AppState cleanup pauses playback when leaving chat or backgrounding the app; first-frame visibility avoids a black loading flash. No color or blend filters are applied.
+
+- MP4 orange overlay trial (2026-11-29): increased the orb surface cap from 300 to 360 points. A Cuevo orange View above the video uses selectable Hue, Color, Soft Light, Overlay and Multiply modes, plus Original. An isolated parent confines blending to the video rectangle. Hue is the starting comparison; the source MP4 stays untouched.
+
+- Orb finish (2026-11-29): fixed the orange overlay to Color mode and removed comparison controls. Enlarged the video surface by 16%, capped at 420 points. A continuous white radial edge fade above the composited video leaves the center clear and covers the tinted rectangular background toward the outside, blending into the white chat page without changing the MP4.
+
+- White chat theme correction: the chat body uses the light palette consistently with its fixed white background, keeping text and controls readable when the shared navbar follows dark mode.
+
+- Dark chat preview (2026-11-29): chat follows the selected theme again. Dark mode inverts the white-background video before the orange Color overlay, then fades its perimeter into the dark canvas. Light mode preserves its existing white treatment; sizing is shared.
+
+- Compact AI welcome (2026-11-29): reduced the welcome to a one-line heading, flexible orb with a white Cuevo wordmark/AI badge overlay, and three compact suggestions. The orb takes remaining flex space (with a height cap), rather than forcing the page taller. Empty chat disables scrolling; conversation messages still scroll. Close explicitly has a transparent background. Both themes retain the existing video blend treatment.
+
+- AI welcome heading removed (2026-11-29): welcome now contains only the branded orb and three suggestions above the composer.
+
+- AI brand alignment (2026-11-29): removed the badge’s negative top margin and centered it beside the visible wordmark. A compact logo frame accounts for transparent asset padding, so the 10-point gap is measured against the artwork. The AI badge uses a white/peach gradient, rounded corners and a subtle shadow.
+
+- Chat close placement trial (2026-11-29): moved Close to the right of the bottom composer in a transparent 58-point circular touch target, with an 8-point gap and 20-point page insets matching bottom navigation. The input pill flexes into the remaining width; errors stay above the row.
+
+- Close placement revision (2026-11-29): restored the top-right close action, matching the navbar notification button exactly: 44-point square, 14-point corners, 1-point theme border, and muted pressed background. Composer fills the bottom width again.
+
+- Close spacing (2026-11-29): removed the 8-point top padding from the chat action row, bringing Close nearer the shared navbar.
+
+- Send styling (2026-11-29): Send stays enabled and fully colored for an empty draft; the existing submit guard ignores blank messages. It uses the home AI button’s gradient, border, shadow and pressed feedback, with 14-point corners on its 42-point shape. Only an in-flight request disables Send.
+
+- AI bottom illustration (2026-11-29): reused LoginDecoration behind the chat’s content and composer. Its original masked gray ribbon extends 70 points below the screen; the chat root clips overflow at the page edge. Absolute positioning keeps the artwork out of layout, and pointerEvents none lets the input receive touches above it.
+
+- Send shape refinement (2026-11-29): increased the button from 42 to 48 points, made it circular with a 24-point radius, and enlarged the arrow to 25 points.
+
+- AI exit in navbar (2026-11-29): replaced the separate chat Close button with an optional Home action to the right of Notifications in the shared header. MainHeader provides it only on /assistant; the shared button style keeps sizing/borders consistent. Home dismisses the keyboard and navigates Home; route blur cancels pending AI work.
+
+- Navbar name formatting (2026-11-29): shared HomeHeader displays the first name plus the final name’s initial and period, e.g. Hassan K.; single names stay intact. Existing Verified and Plus badges follow the text and stay conditional on accountStatus. Real-account status is currently unavailable in the profile contract and remains false in ProfileProvider.
+
+- Temporary navbar badge preview (2026-11-29): explicitly enabled both Verified and Plus in HomeHeader at the user’s request. This is navbar-only presentation; no account state or backend values are changed. Restore accountStatus props once authoritative statuses are available.
+
+## AI room cards — 2026-11-29
+
+- Each successful model message now stores the final room search’s structured results alongside its text. Like rendering a list from API data on React web, cards map those records into native Views/Texts/Pressables; model-written prose is never parsed for IDs. Cards show room name, genres, current song/artist and listener count.
+- Only the last search contributes cards, keeping exploratory searches out of the reply. Empty/error results produce no cards, duplicates/malformed records are filtered, and rooms that become ended or private to a visitor are hidden. The snapshot source is still MockRoomsContext.
+- Open Room navigates with Expo Router to the existing room detail route. It does not join or modify membership. Added focused tests for the result-to-card data flow and failure cases.
+
+- Room card reuse correction (2026-11-29): removed the separate AssistantRoomCard. AI replies now render HomeRooms itself with ordered result IDs, so the gradient banners, vinyls, listener avatars, 164-point cards and 12-point horizontal carousel spacing come from the exact same implementation as Home. The optional ID list hides the Home section heading, preserves AI search order and rechecks room availability; Home’s normal usage stays unchanged.
+
+## Handwritten replies and playlist discovery — 2026-11-29
+
+- Assistant text uses the existing Caveat font at 24/30 points; user messages and resource cards keep their normal typography.
+- search_playlists reads authorized display fields from the current PlaylistsContext snapshot. Private playlists are excluded unless self owns/collaborates on them. Search matches name/description and genre, with optional song-count sorting. No creation or mutation tool is exposed.
+- Final search IDs select the exact HomePlaylists list and shared PlaylistCard UI. Rendering rechecks visibility and resolves live state, so the model cannot create a card by writing an ID in prose. Opening a playlist dismisses the keyboard and navigates to its existing route.
+
+- Typewriter correction (2026-11-29): handwritten meant progressive text reveal, not Caveat typography. Restored normal reply font. TypewriterReply reveals only the newest model message, keeps complete text/history intact, respects reduced motion, exposes full text to accessibility, and clears its timer on route blur/unmount. Unicode code points stay intact; long replies reveal in chunks to finish in roughly three seconds.
+
+## Informational follow-ups and shared search cards — 2026-11-29
+
+- Reviewed the simulator conversation: a request for one playlist produced three cards, explanations repeated a card, and track questions had only counts available. Removed automatic cards from search results. show_cards now explicitly selects up to six IDs per type; discovery suppresses previously displayed IDs, while explicit selection/redisplay may reuse them. The model instructions distinguish those requests from informational follow-ups.
+- get_playlist_details returns actual title/artist metadata, a total track count, missing-metadata count and nextOffset pagination. Follow-up explanations and track lists are text-only unless the user asks for cards. Search results stay in conversation history for references like “that playlist.”
+- Added read-only song/profile searches over the existing client catalog/mock profile snapshot. Only minimal display fields reach the model. The existing SearchModal result row and ArtworkImage were extracted into SearchResultRow, now shared by global search and AssistantSearchResults; no duplicate card design. Navigation uses existing song/profile routes.
+- Ten offline tests pass, including single selection, no implicit cards, duplicate suppression, inaccessible IDs, playlist pagination/missing tracks, and multi-turn track-list behavior. Typecheck/lint pass. Live Gemini behavior was not retested because earlier automatic approval review blocked sending app metadata.
+
+- Song/profile card surface (2026-11-29): shared search rows for songs and profiles now use a white surface, gray 1-point border, rounded corners and internal padding in both AI and search. Explicit dark text keeps these white cards readable in either app theme.
+
+- Chat bottom alignment (2026-11-29): flexGrow plus justifyContent flex-end anchors short conversations directly above the composer. Removed the message area’s bottom padding and composer’s top padding; longer conversations still scroll normally.
+
+- Card reveal timing (2026-11-29): TypewriterReply signals completion after its full text renders. Room, playlist, song and profile cards wait for that signal on new replies; earlier replies remain visible. Reduced-motion mode reveals text/cards immediately, and callbacks notify once to avoid repeated state updates.
+
+- Message bubble borders (2026-11-29): added subtle 1-point borders, peach on orange user bubbles and theme-matched gray on AI bubbles.
+
+## Reviewed AI actions — 2026-11-29
+
+- The model can now look up authenticated server data and prepare actions. It
+  cannot execute them. A native confirmation card calls ActionService.confirm
+  only when the user presses Confirm, then shows a server receipt. This is like
+  separating a React form's preview state from its submit handler.
+- Prepared requests keep the exact target, body, revision and operation ID in
+  local memory. Server permissions are checked while preparing and again by the
+  API. Repeated taps, stale revisions, expired proposals and account changes
+  cannot silently submit a different action. Network ambiguity becomes an
+  unknown-result receipt, not an automatic retry or success claim.
+- Extended SessionManager with account-pinned requests. Its existing queue checks
+  the intended actor before and after session refresh, preventing an older
+  action from running under a newer login.
+- Added playlist/room/friend/profile/notification actions and minimal read-only
+  details for notification destinations. Real actions resolve server IDs; the
+  app's local demo cards remain separate. Profile updates refresh local profile
+  state; other demo lists are not claimed to have synced.
+- UUID generation uses Expo's existing uuid.v4 API. An attempted expo-crypto
+  dependency was removed after simulator verification found that it required a
+  new native module. No dependency or native-source changes remain.
+- Room suggestions/votes, safe pending private-playlist invitation revisions and
+  backend profile search need the teammate's backend work. The ready-to-send
+  request and full supported-action list are in doc/AI_ASSISTANT.md.
+
+- Simulator action follow-up (2026-11-29): read the room-creation conversation.
+  A public proposal remained pending after a private replacement, and an uncertain
+  proposal was reused while model text called it fresh. Added explicit pending
+  replacement, truthful non-pending tool errors, and user-requested retry review
+  that preserves the original server operation ID. Revised/retried cards move to
+  the latest reply instead of appearing twice. Added a definite CLIENT_NOT_READY
+  reload error for old session instances retained by Fast Refresh. Backend health
+  was ready; no matching create-room request appeared in the inspected API log,
+  so stale client initialization is a likely cause, not a confirmed server error.
+  Four new regression tests bring the client total to 71; full reload is needed
+  after session-class additions. No real room confirmation was pressed.
+
+
+## AI assistant consolidated learning guide — 2026-11-29
+
+See [AI_ASSISTANT_LEARNING_GUIDE.md](AI_ASSISTANT_LEARNING_GUIDE.md) for the current implementation map, message/action walkthroughs, React Native concepts, eight-session study plan, backend priorities and merge boundary. Earlier entries above preserve experiments; the consolidated guide distinguishes final behavior from superseded trials. Review validation: typecheck, lint and 74 client tests pass.

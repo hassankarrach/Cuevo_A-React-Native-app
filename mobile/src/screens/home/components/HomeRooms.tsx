@@ -1,10 +1,11 @@
 import { useAppColors, type AppColors } from '../../../theme/useAppColors';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { discoverRooms, roomGenres, type RoomSort } from '../../../state/roomDiscovery';
 import { rankedTracks } from '../../../state/roomQueue';
+import { useServerRooms } from '../../../state/ServerRoomsContext';
 import { useMockRooms } from '../../../state/MockRoomsContext';
 import { fonts } from '../../../theme/fonts';
 import RoomListeners from './RoomListeners';
@@ -18,21 +19,33 @@ const roomPreviews: { id: string; name: string; track: string; artist: string; l
   { id: 'on-repeat', name: 'On Repeat', genre: 'pop', blurColors: ['#FFE69A', '#E9AD47', '#B67530'], track: 'Golden', artist: 'Harry Styles', listeners: 24, gradient: 'linear-gradient(145deg, #FFE69A 0%, #E9AD47 45%, #B67530 100%)' },
 ];
 
-export default function HomeRooms({ grid = false, query = '', genre = 'all', sort = 'default' }: { grid?: boolean; query?: string; genre?: string; sort?: RoomSort }) {
+export default function HomeRooms({ grid = false, query = '', genre = 'all', sort = 'default', roomIds }: { grid?: boolean; query?: string; genre?: string; sort?: RoomSort; roomIds?: string[] }) {
   const colors = useAppColors();
   const styles = makeStyles(colors);
   const { rooms } = useMockRooms();
+  const { rooms: serverRooms } = useServerRooms();
   // Home intentionally lists rooms of both visibility types.
   const createdRooms = Object.entries(rooms).filter(([, room]) => room.name).map(([id, room]) => ({ id, name: room.name!, track: 'No songs yet', artist: 'Suggest the first song', listeners: room.participantIds.length, genre: 'pop' as RoomGenre, gradient: roomPreviews[0].gradient, blurColors: roomPreviews[0].blurColors }));
-  const sampleRooms = discoverRooms([...createdRooms, ...roomPreviews].map(room => {
+  const localRooms = [...createdRooms, ...roomPreviews].map(room => {
     const state = rooms[room.id].playback;
     const track = state.tracks.find(track => track.id === state.currentId) ?? rankedTracks(state)[0];
-    return { ...room, genres: roomGenres(room.id, rooms[room.id].genre), track: track?.title ?? 'No songs yet', artist: track?.artist ?? 'Suggest the first song', listeners: rooms[room.id].participantIds.length };
-  }), query, genre, sort);
+    return { ...room, genres: roomGenres(room.id, rooms[room.id].genre), track: track?.title ?? 'No songs yet', artist: track?.artist ?? 'Suggest the first song', listeners: rooms[room.id].participantIds.length, visibility: rooms[room.id].visibility, role: rooms[room.id].role, ended: state.ended, participantIds: rooms[room.id].participantIds, server: false, eligible: rooms[room.id].visibility !== 'private' || rooms[room.id].role !== 'visitor' };
+  });
+  const remoteRooms = Object.values(serverRooms).filter(room => room.status === 'active' && room.permissions.canRead).map(room => ({
+    ...roomPreviews[0], id: room.id, name: room.name, genres: ['Music'], track: 'Music room', artist: room.viewerRole === 'host' ? 'Hosted by you' : `${room.visibility === 'private' ? 'Private' : 'Public'} room`, listeners: room.participantsCount,
+    visibility: room.visibility, role: room.viewerRole === 'member' ? 'participant' : room.viewerRole, ended: room.status === 'ended', participantIds: [] as string[], server: true, eligible: true,
+  }));
+  const sampleRooms = discoverRooms([...remoteRooms, ...localRooms], query, genre, sort);
+  // AI results reuse this exact carousel, in the order returned by the search.
+  const displayedRooms = roomIds === undefined ? sampleRooms : roomIds.flatMap(id => {
+    const room = sampleRooms.find(room => room.id === id);
+    return room && !room.ended && room.eligible ? [room] : [];
+  });
+  if (roomIds !== undefined && !displayedRooms.length) return null;
   const Container = grid ? View : ScrollView;
   return (
-    <View style={grid ? styles.gridSection : styles.section}>
-      {!grid && <View style={styles.header}>
+    <View style={[grid ? styles.gridSection : styles.section, roomIds !== undefined && styles.results]}>
+      {!grid && roomIds === undefined && <View style={styles.header}>
         <View style={styles.headingRow}>
           <Text accessibilityRole="header" style={styles.title}>Rooms</Text>
         </View>
@@ -41,17 +54,17 @@ export default function HomeRooms({ grid = false, query = '', genre = 'all', sor
           <Text style={styles.viewAllLabel}>View all</Text>
         </Pressable>
       </View>}
-      {sampleRooms.length === 0 && <View style={styles.empty}><Text style={styles.emptyTitle}>No rooms found</Text><Text style={styles.emptyCopy}>Try another search or change your filters.</Text></View>}
+      {displayedRooms.length === 0 && <View style={styles.empty}><Text style={styles.emptyTitle}>No rooms found</Text><Text style={styles.emptyCopy}>Try another search or change your filters.</Text></View>}
       <Container {...(grid ? { style: styles.grid } : { horizontal: true, showsHorizontalScrollIndicator: false, style: styles.carousel, contentContainerStyle: styles.cards })}>
-        {sampleRooms.map((room) => (
+        {displayedRooms.map((room) => (
           <Pressable key={room.id} style={[styles.card, grid && styles.gridCard]} accessibilityRole="button"
-            onPress={() => router.push({ pathname: '/room/[id]', params: { id: room.id } })}
-            accessibilityLabel={`Room, ${rooms[room.id].playback.ended ? 'Ended' : rooms[room.id]?.role === 'participant' ? 'Joined' : rooms[room.id]?.role === 'host' ? 'Host' : 'Visitor'}, ${room.name}, ${rooms[room.id].visibility === 'private' ? 'private' : 'public'}. Playing ${room.track} by ${room.artist}. ${room.listeners} listening.`}>
+            onPress={() => { Keyboard.dismiss(); router.push({ pathname: '/room/[id]', params: { id: room.id } }); }}
+            accessibilityLabel={`Room, ${room.ended ? 'Ended' : room.role === 'participant' ? 'Joined' : room.role === 'host' ? 'Host' : 'Visitor'}, ${room.name}, ${room.visibility === 'private' ? 'private' : 'public'}. ${room.server ? room.artist : `Playing ${room.track} by ${room.artist}`}. ${room.listeners} listening.`}>
             <View style={[styles.banner, { backgroundImage: room.gradient }]}>
               <View style={styles.glow} />
               <View style={styles.roomTitleRow}>
                 <Text numberOfLines={2} style={styles.roomName}>{room.name}</Text>
-                {rooms[room.id].visibility === 'private' && <Ionicons name="lock-closed" size={14} color="#FFF8EC" accessible={false} />}
+                {room.visibility === 'private' && <Ionicons name="lock-closed" size={14} color="#FFF8EC" accessible={false} />}
               </View>
             </View>
             <View style={styles.details}>
@@ -63,7 +76,7 @@ export default function HomeRooms({ grid = false, query = '', genre = 'all', sor
                   <Text numberOfLines={1} style={styles.artist}>{room.artist}</Text>
                 </View>
               </View>
-              <RoomListeners total={room.listeners} participantIds={rooms[room.id]?.participantIds} />
+              <RoomListeners total={room.listeners} participantIds={room.participantIds} />
             </View>
           </Pressable>
         ))}
@@ -73,6 +86,7 @@ export default function HomeRooms({ grid = false, query = '', genre = 'all', sor
 }
 
 const makeStyles = (colors: AppColors) => StyleSheet.create({
+  results: { marginTop: 0 },
   empty: { paddingVertical: 40, alignItems: 'center', gap: 8 },
   emptyTitle: { fontFamily: fonts.semibold, fontSize: 18, color: colors.text },
   emptyCopy: { fontFamily: fonts.regular, fontSize: 13, color: colors.textSecondary, textAlign: 'center' },

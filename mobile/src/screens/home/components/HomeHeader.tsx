@@ -13,6 +13,7 @@ type HomeHeaderProps = {
   displayName?: string;
   avatarSource?: ImageSourcePropType;
   onNotificationsPress?: () => void;
+  onHomePress?: () => void;
   unreadCount?: number;
   notificationsOpen?: boolean;
 };
@@ -24,12 +25,17 @@ export default function HomeHeader({
   displayName,
   avatarSource,
   onNotificationsPress,
+  onHomePress,
   unreadCount = 0,
   notificationsOpen = false,
 }: HomeHeaderProps) {
   const colors = useAppColors();
   const styles = makeStyles(colors);
-  const { profile, accountStatus } = useLocalProfile();
+  const { profile } = useLocalProfile();
+  const nameParts = (displayName ?? profile.displayName).trim().split(/\s+/).filter(Boolean);
+  const shortName = nameParts.length > 1
+    ? `${nameParts[0]} ${Array.from(nameParts[nameParts.length - 1])[0].toLocaleUpperCase()}.`
+    : nameParts[0] ?? '';
   const photo = avatarSource ?? (profile.avatarUri ? { uri: profile.avatarUri } : require('../../../../assets/avatars/cuevo-mascot.png'));
   return (
     <View style={styles.header}>
@@ -38,7 +44,7 @@ export default function HomeHeader({
       </Pressable>
       <View style={styles.greeting}>
         <Text style={styles.hello}>Hello,</Text>
-        <View style={styles.nameRow}><Text accessibilityRole="header" numberOfLines={1} style={styles.name}>{displayName ?? profile.displayName}</Text><AccountBadges {...accountStatus} size={18} /></View>
+        <View style={styles.nameRow}><Text accessibilityRole="header" numberOfLines={1} style={styles.name}>{shortName}</Text><AccountBadges verified subscriptionActive size={18} /></View>
       </View>
       <View style={styles.headerActions}>
       <Pressable onPress={onSearchPress} accessibilityRole="button" accessibilityLabel="Search rooms, playlists, songs and profiles"
@@ -52,6 +58,9 @@ export default function HomeHeader({
         <Ionicons name="notifications" size={25} color={colors.text} accessible={false} />
         {unreadCount > 0 && <View style={styles.notificationDot} accessible={false} />}
       </Pressable>
+      {onHomePress && <Pressable onPress={onHomePress} accessibilityRole="button" accessibilityLabel="Return home" style={({ pressed }) => [styles.notificationButton, pressed && styles.pressed]}>
+        <Ionicons name="home" size={24} color={colors.text} accessible={false} />
+      </Pressable>}
       </View>
     </View>
   );

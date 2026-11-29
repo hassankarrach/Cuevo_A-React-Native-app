@@ -6,13 +6,18 @@ import { fonts } from '../../../theme/fonts';
 import { usePlaylists } from '../../../state/PlaylistsContext';
 import PlaylistCard from '../../playlists/components/PlaylistCard';
 
-export default function HomePlaylists() {
+export default function HomePlaylists({ playlistIds }: { playlistIds?: string[] }) {
   const colors = useAppColors();
   const styles = makeStyles(colors);
   const { playlists } = usePlaylists();
+  const displayedPlaylists = playlistIds === undefined ? playlists : playlistIds.flatMap(id => {
+    const playlist = playlists.find(playlist => playlist.id === id);
+    return playlist && (!playlist.private || playlist.creatorId === 'self' || playlist.collaboratorIds.includes('self')) ? [playlist] : [];
+  });
+  if (playlistIds !== undefined && !displayedPlaylists.length) return null;
   return (
-    <View style={styles.section}>
-      <View style={styles.header}>
+    <View style={[styles.section, playlistIds !== undefined && styles.results]}>
+      {playlistIds === undefined && <View style={styles.header}>
         <View style={styles.headingRow}>
           <Text accessibilityRole="header" style={styles.title}>Playlists</Text>
         </View>
@@ -20,9 +25,9 @@ export default function HomePlaylists() {
           accessibilityLabel="View all playlists" style={styles.viewAll}>
           <Text style={styles.viewAllLabel}>View all</Text>
         </Pressable>
-      </View>
+      </View>}
       <View style={styles.list}>
-        {playlists.map((playlist) => (
+        {displayedPlaylists.map((playlist) => (
           <PlaylistCard key={playlist.id} playlist={playlist} />
         ))}
       </View>
@@ -31,6 +36,7 @@ export default function HomePlaylists() {
 }
 
 const makeStyles = (colors: AppColors) => StyleSheet.create({
+  results: { marginTop: 0 },
   section: { marginTop: 24, gap: 8 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   title: { fontFamily: fonts.semibold, fontSize: 21, lineHeight: 28, color: colors.text },
