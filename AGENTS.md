@@ -2,6 +2,7 @@
 
 - Use **Brave**, the user’s default browser, for browser tasks unless the user requests another browser.
 
+- Use bold/filled icon variants throughout the UI. Avoid thin or outline variants; use heavier strokes for custom icons.
 - The frontend assistant's name is **GPTato**.
 - Whenever backend work is needed, provide the user a short, ready-to-send message introducing GPTato naturally, then explaining the finding, its client impact, and the requested change. Do not require a fixed phrase after the introduction. Draft the message for the user; do not send it without explicit authorization.
 - The frontend owner and their agents must never create, edit, delete, or directly patch files under `backend/`, including backend configuration, migrations, tests, scripts, and documentation.

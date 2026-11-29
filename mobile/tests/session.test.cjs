@@ -311,3 +311,21 @@ test('lost password-change response discards stale credentials without retry', a
   await assert.rejects(manager.changePassword('password', 'new-password'));
   assert.equal(changes, 1); assert.equal(disk.value, null); assert.equal(manager.getSnapshot().account, null);
 });
+
+test('account-scoped action queued after another login cannot use the new account', async () => {
+  const otherAccount = { ...account, id: 'account-b', email: 'b@example.com' };
+  const disk = storage(tokens());
+  let writes = 0;
+  const manager = new SessionManager(disk, 'local', async (url, options) => {
+    if (url === '/api/v1/me') return account;
+    if (url.endsWith('/login')) return { ...tokens(), account: otherAccount };
+    if (options?.method === 'POST') writes++;
+    return {};
+  });
+  await manager.initialize();
+  const login = manager.login('b@example.com', 'test-password');
+  const action = manager.requestForAccount(account.id, '/api/v1/rooms', { method: 'POST', body: { name: 'Wrong actor' } });
+  await login;
+  await assert.rejects(action, error => error.code === 'ACCOUNT_CHANGED');
+  assert.equal(writes, 0);
+});

@@ -1,7 +1,7 @@
 import { useAppColors } from '../../theme/useAppColors';
-import { router } from 'expo-router';
+import { router, usePathname } from 'expo-router';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Keyboard, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { mockNotifications, type MockNotification } from '../../data/mockNotifications';
 import { showToast } from '../../utils/toast';
@@ -12,6 +12,7 @@ import NotificationsModal from '../../screens/home/components/notifications/Noti
 
 export default function MainHeader() {
   const colors = useAppColors();
+  const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const [searchOpen, setSearchOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -38,7 +39,7 @@ export default function MainHeader() {
   return <>
       <View pointerEvents="box-none" style={{ paddingTop: insets.top, paddingHorizontal: 20, backgroundColor: colors.dark ? 'transparent' : colors.surface }}>
       <View onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}>
-        <HomeHeader onSearchPress={() => { setAccountOpen(false); setNotificationsOpen(false); setSearchOpen(true); }} onAccountPress={() => { setNotificationsOpen(false); setAccountOpen(true); }} accountOpen={accountOpen} onNotificationsPress={() => { setAccountOpen(false); setNotificationsOpen(true); }} unreadCount={unreadCount} notificationsOpen={notificationsOpen} />
+        <HomeHeader onHomePress={pathname === '/assistant' ? () => { setAccountOpen(false); setNotificationsOpen(false); setSearchOpen(false); Keyboard.dismiss(); router.navigate('/home'); } : undefined} onSearchPress={() => { setAccountOpen(false); setNotificationsOpen(false); setSearchOpen(true); }} onAccountPress={() => { setNotificationsOpen(false); setAccountOpen(true); }} accountOpen={accountOpen} onNotificationsPress={() => { setAccountOpen(false); setNotificationsOpen(true); }} unreadCount={unreadCount} notificationsOpen={notificationsOpen} />
       </View>
       </View>
       <SearchModal visible={searchOpen} onClose={() => setSearchOpen(false)} />

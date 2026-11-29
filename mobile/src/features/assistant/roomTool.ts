@@ -7,7 +7,7 @@ export function createRoomSearch(getRooms: () => AssistantRoom[]): Tool {
   return {
     declaration: {
       name: 'search_rooms',
-      description: 'Search the available room snapshot by name, current track/artist, genre, or listener count. Location and friend activity are unavailable. Results contain IDs for room cards.',
+      description: 'Search the available room snapshot by name, current track/artist, genre, or listener count. Location and friend activity are unavailable. Lookup only; call show_cards separately to display selected room IDs.',
       parameters: { type: 'OBJECT', properties: {
         query: { type: 'STRING', description: 'Optional text in room name, track, or artist. Omit for all rooms.' },
         genre: { type: 'STRING', description: 'Optional genre; case insensitive.' },

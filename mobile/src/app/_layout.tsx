@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { Stack } from 'expo-router';
+import { ServerRoomsProvider } from '../state/ServerRoomsContext';
 import { MockRoomsProvider } from '../state/MockRoomsContext';
 import { PlaylistsProvider } from '../state/PlaylistsContext';
 import { BillingProvider } from '../state/BillingContext';
@@ -43,6 +44,6 @@ export default function RootLayout() {
 function AccountProviders() {
   const { account } = useAuth();
   return <SettingsProvider key={account?.id ?? 'signed-out'}><BillingProvider><ProfileProvider>
-    <MockRoomsProvider><PlaylistsProvider><Stack screenOptions={{ headerShown: false }} /></PlaylistsProvider></MockRoomsProvider>
+    <ServerRoomsProvider><MockRoomsProvider><PlaylistsProvider><Stack screenOptions={{ headerShown: false }} /></PlaylistsProvider></MockRoomsProvider></ServerRoomsProvider>
   </ProfileProvider></BillingProvider></SettingsProvider>;
 }
