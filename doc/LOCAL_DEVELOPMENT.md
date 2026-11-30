@@ -2,7 +2,7 @@
 
 ## Current runtime checkpoint — 2026-11-30
 
-Use [SESSION_HANDOFF.md](SESSION_HANDOFF.md) and [FRONTEND_INTEGRATION.md](FRONTEND_INTEGRATION.md) for current status; older setup narratives below predate the integrated backend. The user requested shutdown after this save/push: stop the existing iPhone 17 simulator, local Uvicorn API and project `backend-postgres-1` / `backend-mailpit-1` containers without deleting volumes or resetting accounts. Metro is not part of that requested backend shutdown; check before starting a duplicate.
+Use [SESSION_HANDOFF.md](SESSION_HANDOFF.md) and [FRONTEND_INTEGRATION.md](FRONTEND_INTEGRATION.md) for current status; older setup narratives below predate the integrated backend. Shutdown completed after implementation commit `d5f211b` was pushed: iPhone 17 is shut down, Simulator app is closed, local Uvicorn API is stopped, and `backend-postgres-1` / `backend-mailpit-1` are verified Exited (0). Volumes/accounts were retained. Metro was left running; check before starting a duplicate.
 
 On resume, inspect existing processes/containers first. Restart backend dependencies with `docker compose -f backend/docker-compose.yml start postgres mailpit`; start the API from `backend/` with `.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000`, using the existing ignored environment. Do not modify backend setup/config files, reset databases, rerun seeds or recreate devices. Reopen the existing simulator device ID `158AB8CD-3044-4069-93A6-73D8C9CAC59A` when preview is requested. Final live acceptance remains deferred.
 

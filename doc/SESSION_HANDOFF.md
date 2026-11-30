@@ -4,7 +4,7 @@
 
 Workspace: `/Users/zero/Desktop/MusicRoom`, branch `main`. Read root/mobile `AGENTS.md`, then [FRONTEND_INTEGRATION.md](FRONTEND_INTEGRATION.md) for the detailed implementation/contract record. This checkpoint supersedes the historical handoffs below.
 
-The user requested saving documentation, committing/pushing the current frontend progress, and shutting down the simulator and API. Shutdown is scheduled after the push: the existing iPhone 17 simulator/app, the local API process and this project’s PostgreSQL/Mailpit containers; data volumes are retained. Metro is outside the requested backend shutdown. Do not reset devices or databases on resume. Check which services remain running before starting them.
+The user requested saving documentation, committing/pushing the current frontend progress, and shutting down the simulator and API. Completed: implementation commit `d5f211b` pushed to `origin/main`; iPhone 17 shut down and Simulator app closed; local Uvicorn API stopped (port 8000 has no listener); project PostgreSQL/Mailpit containers verified Exited (0), with volumes retained. Metro was left running. Typecheck/lint/whitespace checks passed; acceptance/regression execution remains deferred. Do not reset devices or databases on resume. Check which services remain running before starting them.
 
 ### Current implementation
 
