@@ -7,10 +7,10 @@ import { useAppColors, type AppColors } from '../../../theme/useAppColors';
 import { fonts } from '../../../theme/fonts';
 import LiveIndicator from './LiveIndicator';
 
-type RoomListenersProps = { total: number; avatars?: ImageSourcePropType[]; participantIds?: string[] };
+type RoomListenersProps = { showLive?: boolean; total: number; avatars?: ImageSourcePropType[]; participantIds?: string[] };
 const placeholderColors = ['#FFE1CD', '#E9E3D9', '#F6DFA5'];
 
-export default function RoomListeners({ total, avatars = [], participantIds = [] }: RoomListenersProps) {
+export default function RoomListeners({ total, avatars = [], participantIds = [], showLive = true }: RoomListenersProps) {
   const colors = useAppColors();
   const styles = makeStyles(colors);
   const { profile } = useLocalProfile();
@@ -32,7 +32,7 @@ export default function RoomListeners({ total, avatars = [], participantIds = []
           <Text style={styles.remainingText}>+{remaining}</Text>
         </View>}
       </View>
-      <LiveIndicator />
+      {showLive && <LiveIndicator />}
     </View>
   );
 }

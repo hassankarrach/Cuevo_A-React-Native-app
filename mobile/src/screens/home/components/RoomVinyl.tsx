@@ -3,10 +3,10 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, StyleSheet, useAnimatedValue, View } from 'react-native';
 
-export type RoomGenre = 'disco' | 'rnb' | 'pop';
-const labelColors: Record<RoomGenre, string> = { disco: '#FF4D24', rnb: '#797FBD', pop: '#E9AD47' };
+import { roomPalettes, type RoomGenre } from './roomPalette';
+export type { RoomGenre } from './roomPalette';
 
-export default function RoomVinyl({ genre }: { genre: RoomGenre }) {
+export default function RoomVinyl({ genre, size = 34 }: { genre: RoomGenre; size?: number }) {
   const styles = useThemedStyles(baseStyles);
 
   const rotation = useAnimatedValue(0);
@@ -32,12 +32,12 @@ export default function RoomVinyl({ genre }: { genre: RoomGenre }) {
   }, [reduceMotion, rotation]));
 
   return (
-    <Animated.View accessible={false} style={[styles.record, {
+    <Animated.View accessible={false} style={[styles.record, { width: size, height: size, borderRadius: size / 2,
       transform: [{ rotate: rotation.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }],
     }]}>
-      {[28, 24, 20].map((size) => <View key={size} style={[styles.groove, { width: size, height: size, borderRadius: size / 2 }]} />)}
+      {[28, 24, 20].map((grooveSize) => <View key={grooveSize} style={[styles.groove, { width: grooveSize * size / 34, height: grooveSize * size / 34, borderRadius: grooveSize * size / 68 }]} />)}
       <View style={styles.sheen} />
-      <View style={[styles.label, { backgroundColor: labelColors[genre] }]}>
+      <View style={[styles.label, { backgroundColor: roomPalettes[genre].label, width: size * 13 / 34, height: size * 13 / 34, borderRadius: size / 2 }]}>
         <View style={styles.labelMark} />
         <View style={styles.spindle} />
       </View>

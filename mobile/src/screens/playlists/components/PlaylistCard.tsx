@@ -15,7 +15,7 @@ export default function PlaylistCard({ playlist: source }: { playlist: Playlist 
   const styles = makeStyles(colors);
   const playlist = {
     ...source,
-    creator: source.creatorId === 'self' ? 'You' : getMockAccount(source.creatorId)?.displayName ?? 'Creator',
+    creator: source.ownerName ?? (source.creatorId === 'self' ? 'You' : getMockAccount(source.creatorId)?.displayName ?? 'Creator'),
     tracks: source.songIds.length,
     collaborators: source.collaboratorIds.length,
   };
@@ -31,7 +31,7 @@ export default function PlaylistCard({ playlist: source }: { playlist: Playlist 
         <Text numberOfLines={1} style={styles.metadata}>By {playlist.creator} · {playlist.tracks} tracks</Text>
         <View style={styles.footer}>
           <View style={styles.avatars}>
-            {avatarColors.map((backgroundColor, index) => (
+            {avatarColors.slice(0, Math.min(3, playlist.collaborators)).map((backgroundColor, index) => (
               <View key={backgroundColor} style={[styles.avatar, { backgroundColor }, index > 0 && styles.overlap]}>
                 <Ionicons name="person" size={11} color={colors.textSecondary} accessible={false} />
               </View>

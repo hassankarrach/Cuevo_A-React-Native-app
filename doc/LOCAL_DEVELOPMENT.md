@@ -1,5 +1,12 @@
 # Local development — MacBook Air M1
 
+## Current runtime checkpoint — 2026-11-30
+
+Use [SESSION_HANDOFF.md](SESSION_HANDOFF.md) and [FRONTEND_INTEGRATION.md](FRONTEND_INTEGRATION.md) for current status; older setup narratives below predate the integrated backend. The user requested shutdown after this save/push: stop the existing iPhone 17 simulator, local Uvicorn API and project `backend-postgres-1` / `backend-mailpit-1` containers without deleting volumes or resetting accounts. Metro is not part of that requested backend shutdown; check before starting a duplicate.
+
+On resume, inspect existing processes/containers first. Restart backend dependencies with `docker compose -f backend/docker-compose.yml start postgres mailpit`; start the API from `backend/` with `.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000`, using the existing ignored environment. Do not modify backend setup/config files, reset databases, rerun seeds or recreate devices. Reopen the existing simulator device ID `158AB8CD-3044-4069-93A6-73D8C9CAC59A` when preview is requested. Final live acceptance remains deferred.
+
+
 The primary development environment is now the MacBook Air M1, using React Native with Expo and the iOS Simulator. Browser preview is optional and is not the main mobile preview workflow.
 
 Initial setup completed on 2026-11-17; current UI/session status is recorded as of 2026-11-21 in UI_PROGRESS.md. Read `SESSION_HANDOFF.md` for the next session's starting point. Installation steps below are for a new machine; do not repeat them on the configured Mac.
@@ -38,7 +45,7 @@ npm ci
 
 `mobile/.nvmrc` records the setup Node version. `package-lock.json` records dependency versions. Commit both; do not transfer `node_modules`, `.expo`, or `dist` from the VM.
 
-No backend exists yet. Current screens use local profiles, ten mock accounts and room memberships without provider credentials or a server. See UI_PROGRESS.md for implemented and missing UI.
+This paragraph previously described a mock-only app. The backend and ordinary REST integrations now exist; see the current checkpoint above and FRONTEND_INTEGRATION.md for the remaining fixture-driven areas.
 
 ## 3. Run the native preview
 

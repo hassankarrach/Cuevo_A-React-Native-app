@@ -9,7 +9,7 @@ import PlaylistCard from '../../playlists/components/PlaylistCard';
 export default function HomePlaylists({ playlistIds }: { playlistIds?: string[] }) {
   const colors = useAppColors();
   const styles = makeStyles(colors);
-  const { playlists } = usePlaylists();
+  const { playlists, loading, error, refresh } = usePlaylists();
   const displayedPlaylists = playlistIds === undefined ? playlists : playlistIds.flatMap(id => {
     const playlist = playlists.find(playlist => playlist.id === id);
     return playlist && (!playlist.private || playlist.creatorId === 'self' || playlist.collaboratorIds.includes('self')) ? [playlist] : [];
@@ -26,6 +26,8 @@ export default function HomePlaylists({ playlistIds }: { playlistIds?: string[] 
           <Text style={styles.viewAllLabel}>View all</Text>
         </Pressable>
       </View>}
+      {playlistIds === undefined && loading && <Text style={styles.viewAllLabel}>Loading playlists…</Text>}
+      {playlistIds === undefined && !!error && <Pressable accessibilityRole="button" onPress={() => { void refresh(); }}><Text accessibilityRole="alert" style={styles.viewAllLabel}>{error} Tap to retry.</Text></Pressable>}
       <View style={styles.list}>
         {displayedPlaylists.map((playlist) => (
           <PlaylistCard key={playlist.id} playlist={playlist} />

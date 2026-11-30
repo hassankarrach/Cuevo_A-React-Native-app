@@ -1,17 +1,18 @@
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useAppColors } from '../../theme/useAppColors';
-import { useSimulatedSearch } from '../../hooks/useSimulatedSearch';
 import { RoomGridSkeleton } from '../../components/skeletons/ListSkeletons';
 import ModalSurface from '../../components/ModalSurface';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { StatusBar } from 'expo-status-bar';
-import { router } from 'expo-router';
-import { useState } from 'react';
-import { Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import HomeRooms from '../home/components/HomeRooms';
-import { useMockRooms } from '../../state/MockRoomsContext';
-import { roomGenres, type RoomSort } from '../../state/roomDiscovery';
+import { useServerRooms } from '../../state/ServerRoomsContext';
+import type { RoomInvitation } from '../../api/roomLifecycle';
+import { showToast } from '../../utils/toast';
+import { type RoomSort } from '../../state/roomDiscovery';
 import { colors } from '../../theme/colors';
 import { fonts } from '../../theme/fonts';
 
@@ -27,12 +28,38 @@ export default function RoomsScreen() {
   const colors = useAppColors();
 
   const insets = useSafeAreaInsets();
-  const { query, changeQuery, loading } = useSimulatedSearch();
+  const [query, changeQuery] = useState(''), [searching, setSearching] = useState(false), [resultIds, setResultIds] = useState<string[]>([]), [searchError, setSearchError] = useState(''), [attempt, setAttempt] = useState(0);
+  const { loading: initialLoading, refresh, searchRooms, invitations, loadInvitations, respondInvitation } = useServerRooms();
+  const [invitationError, setInvitationError] = useState('');
+  const responding = useRef(false);
+  useFocusEffect(useCallback(() => {
+    void refresh();
+    void loadInvitations().then(() => setInvitationError('')).catch(cause => setInvitationError(cause instanceof Error ? cause.message : 'Could not load invitations.'));
+  }, [refresh, loadInvitations]));
+  useEffect(() => {
+    if (!query.trim()) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      void searchRooms(query).then(ids => { if (active) { setResultIds(ids); setSearchError(''); } }).catch(cause => { if (active) setSearchError(cause instanceof Error ? cause.message : 'Could not search rooms.'); }).finally(() => { if (active) setSearching(false); });
+    }, 250);
+    return () => { active = false; clearTimeout(timer); };
+  }, [query, searchRooms, attempt]);
+  const loading = initialLoading || (!!query.trim() && searching);
+  function changeSearch(value: string) { changeQuery(value); setSearching(!!value.trim()); setSearchError(''); }
+  async function respond(invitation: RoomInvitation, response: 'accepted' | 'declined') {
+    if (responding.current) return;
+    responding.current = true;
+    try { await respondInvitation(invitation, response); setInvitationError(''); showToast('success', response === 'accepted' ? 'Invitation accepted' : 'Invitation declined'); }
+    catch (cause) { setInvitationError(cause instanceof Error ? cause.message : 'Could not answer invitation.'); }
+    finally { responding.current = false; }
+  }
+  function review(invitation: RoomInvitation) {
+    Alert.alert('Room invitation', 'Accept this invitation to access the room. Joining is a separate step.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Decline', onPress: () => { void respond(invitation, 'declined'); } }, { text: 'Accept', onPress: () => { void respond(invitation, 'accepted'); } }]);
+  }
   const [sort, setSort] = useState<RoomSort>('default');
   const [sortOpen, setSortOpen] = useState(false);
   const [genre, setGenre] = useState('all');
-  const { rooms } = useMockRooms();
-  const genres = [...new Set(Object.entries(rooms).flatMap(([id, room]) => roomGenres(id, room.genre)))].sort((a, b) => a.localeCompare(b));
+  const genres = ['Music'];
   const hasFilters = sort !== 'default' || genre !== 'all';
   const [filterOpen, setFilterOpen] = useState(false);
   const closeFilters = () => { setSortOpen(false); setFilterOpen(false); };
@@ -45,8 +72,8 @@ export default function RoomsScreen() {
     <View style={styles.searchRow}>
       <View style={styles.search}>
         <Ionicons name="search" size={20} color={colors.textSecondary} accessible={false} />
-        <TextInput keyboardAppearance={colors.dark ? 'dark' : 'light'} value={query} onChangeText={changeQuery} placeholder="Search rooms…" accessibilityLabel="Search rooms" placeholderTextColor={colors.textSecondary} autoCorrect={false} autoCapitalize="none" returnKeyType="search" style={styles.input} selectionColor={colors.primary} />
-        {!!query && <Pressable onPress={() => changeQuery('')} accessibilityRole="button" accessibilityLabel="Clear search" style={styles.clear}><Ionicons name="close-circle" size={20} color={colors.textSecondary} /></Pressable>}
+        <TextInput keyboardAppearance={colors.dark ? 'dark' : 'light'} maxLength={100} value={query} onChangeText={changeSearch} placeholder="Search rooms…" accessibilityLabel="Search rooms" placeholderTextColor={colors.textSecondary} autoCorrect={false} autoCapitalize="none" returnKeyType="search" style={styles.input} selectionColor={colors.primary} />
+        {!!query && <Pressable onPress={() => changeSearch('')} accessibilityRole="button" accessibilityLabel="Clear search" style={styles.clear}><Ionicons name="close-circle" size={20} color={colors.textSecondary} /></Pressable>}
       </View>
       <Pressable onPress={() => { Keyboard.dismiss(); setFilterOpen(true); }} accessibilityRole="button" accessibilityLabel={`Filter rooms, ${sortOptions.find(item => item.value === sort)?.label}, ${genre === 'all' ? 'All genres' : genre}`} style={[styles.filterButton, styles.filterOutline]}>
         <Ionicons name="filter" size={25} color={hasFilters ? colors.primary : colors.text}/>
@@ -54,7 +81,10 @@ export default function RoomsScreen() {
       </Pressable>
     </View>
     <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 120 }}>
-      {loading ? <RoomGridSkeleton /> : <HomeRooms grid query={query} genre={genre} sort={sort} />}
+      {!!searchError && <Pressable accessibilityRole="button" onPress={() => { setSearching(true); setSearchError(''); setAttempt(value => value + 1); }}><Text accessibilityRole="alert" style={styles.optionText}>{searchError} Tap to retry.</Text></Pressable>}
+      {!!invitationError && <Text accessibilityRole="alert" style={styles.optionText}>{invitationError}</Text>}
+      {!query.trim() && invitations.map(invitation => <Pressable key={invitation.id} accessibilityRole="button" style={styles.option} onPress={() => review(invitation)}><Ionicons name="mail" size={20} color={colors.primary} /><Text style={styles.optionText}>Room invitation · Review</Text></Pressable>)}
+      {loading ? <RoomGridSkeleton /> : !searchError && <HomeRooms grid roomIds={query.trim() ? resultIds : undefined} genre={genre} sort={sort} />}
     </ScrollView>
     <Modal visible={filterOpen} transparent animationType="fade" onRequestClose={closeFilters}>
       <View style={[styles.overlay, { paddingTop: Math.max(insets.top, 24), paddingBottom: Math.max(insets.bottom, 24) }]}>

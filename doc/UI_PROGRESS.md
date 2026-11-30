@@ -1,4 +1,26 @@
-# UI progress — updated 2026-11-27
+# UI progress — updated 2026-11-30
+
+“Connected” means client code calls the backend, not that live acceptance is complete. The current source of truth is [FRONTEND_INTEGRATION.md](FRONTEND_INTEGRATION.md), with resume instructions in [SESSION_HANDOFF.md](SESSION_HANDOFF.md). Older tables below describe historical checkpoints.
+
+| Feature | Current client status |
+| --- | --- |
+| Authentication/onboarding | Connected: registration/verification, email login, secure sessions, Google, recovery/change password, initial profile setup. |
+| Playlists/catalog picker | REST connected: discovery/search/detail/create/edit/delete, song add/remove/reorder, catalog picker, supported invitation flows. Backend gaps remain for private responses and historical outgoing invitations. |
+| Room lifecycle | REST connected: discovery/search/detail/roster, create/edit/join/leave/end, invitations and join codes. Queue/voting/playback/activity/realtime remain deferred. |
+| Profiles/privacy/avatars | Connected; shared server privacy choice replaces independent local-only field choices. Multi-endpoint saves reconcile partial outcomes. |
+| Friendships | Connected; real other profiles, request actions, friends/incoming/outgoing lists, Settings → Friends and participant profile navigation. |
+| Notifications | Next integration slice; current list/read/action UI still uses fixtures. OS push is deferred. |
+| Realtime | Backend room/playlist WebSocket contracts exist; client subscriptions remain pending. |
+| Global search | Room search is server-backed; people results use known authorized relationships. General profile discovery has no backend contract; remaining catalog/search wiring is pending. |
+| Plus/payments/Nearby/offline | UI/local or deferred scope; no real charging, BLE lookup or durable offline write replay. |
+
+UI changes: glass pill swipe on Welcome, initial-only two-second Home skeleton, server room cards sharing the established layout, light peach/coral/orange Plus background and curved footer. The revised Plus illustration is provisional: its exact-original-shadow/anatomy requirement remains unresolved. Original artwork is backed up.
+
+Validation: typecheck/lint and whitespace checks pass at the save checkpoint. The last 91-test result predates room/profile integration. Current regression execution and end-to-end acceptance remain deferred at the user's request. Backend and assistant code were not changed in these integration slices.
+
+---
+
+## Historical progress — 2026-11-27 (superseded by current checkpoint)
 
 “Connected” below means client code calls the existing backend; it does not imply live device acceptance. This current checkpoint supersedes older integration-status statements below. Mandatory acceptance in PROJECT_PLAN remains unchecked until integrated and verified.
 

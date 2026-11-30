@@ -8,17 +8,17 @@ import { router } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useMockRooms } from '../../../state/MockRoomsContext';
+import { useServerRooms } from '../../../state/ServerRoomsContext';
 import { usePlaylists } from '../../../state/PlaylistsContext';
-import { mockAccounts } from '../../../data/mockAccounts';
+import { useFriendships } from '../../../state/FriendshipsContext';
+import { useAuth } from '../../../state/AuthContext';
 import PlaylistCover from '../../playlists/components/PlaylistCover';
 import { getSong, songs } from '../../../data/songs';
 import { useLocalProfile } from '../../../state/ProfileContext';
 import { colors } from '../../../theme/colors';
 import { fonts } from '../../../theme/fonts';
 
-// Temporary preview delay, matching Home; replace with request readiness later.
-const SEARCH_LOADING_DELAY_MS = 2000;
+const SEARCH_LOADING_DELAY_MS = 250;
 
 const defaultCover = require('../../../../assets/covers/notification-default.jpg');
 const defaultAvatar = require('../../../../assets/avatars/cuevo-mascot.png');
@@ -29,26 +29,33 @@ const roomBackgrounds: Record<string, string> = {
 };
 
 
-const roomNames: Record<string, string> = { 'kitchen-disco': 'Kitchen Disco', 'late-nights': 'Late Nights', 'on-repeat': 'On Repeat' };
+
 
 export default function SearchModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const styles = useThemedStyles(baseStyles);
   const colors = useAppColors();
 
   const insets = useSafeAreaInsets();
-  const { profile, accountStatus } = useLocalProfile();
+  const { profile } = useLocalProfile();
+  const { account } = useAuth();
+  const { friends, incoming, outgoing, refresh: refreshFriends } = useFriendships();
   const [query, setQuery] = useState('');
   const [readyQuery, setReadyQuery] = useState<string | null>(null);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
-  const { rooms } = useMockRooms();
+  const { rooms, searchRooms } = useServerRooms();
+  const [roomIds, setRoomIds] = useState<string[]>([]), [roomError, setRoomError] = useState('');
   const { playlists } = usePlaylists();
+  const people = [...new Map([...friends, ...incoming, ...outgoing].map(person => [person.accountId, { id: person.accountId, displayName: person.displayName || person.username || 'Account', username: person.username || '' }])).values()];
+  if (account && profile.username) people.unshift({ id: account.id, displayName: profile.displayName, username: profile.username });
   const search = query.trim().toLowerCase();
   const loading = visible && !!search && readyQuery !== query;
+  useEffect(() => { if (visible) void refreshFriends().catch(() => undefined); }, [visible, refreshFriends]);
   useEffect(() => {
     if (!visible || !query.trim()) return;
-    const timer = setTimeout(() => setReadyQuery(query), SEARCH_LOADING_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [visible, query]);
+    let active = true;
+    const timer = setTimeout(() => { void searchRooms(query).then(ids => { if (active) { setRoomIds(ids); setRoomError(''); } }).catch(cause => { if (active) { setRoomIds([]); setRoomError(cause instanceof Error ? cause.message : 'Could not search rooms.'); } }).finally(() => { if (active) setReadyQuery(query); }); }, SEARCH_LOADING_DELAY_MS);
+    return () => { active = false; clearTimeout(timer); };
+  }, [visible, query, searchRooms]);
   function changeQuery(value: string) {
     setReadyQuery(null);
     setQuery(value);
@@ -56,13 +63,10 @@ export default function SearchModal({ visible, onClose }: { visible: boolean; on
   const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const terms = normalize(search).split(/\s+/).filter(Boolean);
   const results = search ? [
-    ...Object.entries(rooms).map(([id, room]) => ({ id, name: room.name ?? roomNames[id] ?? id, detail: 'Room', keywords: room.name ?? roomNames[id] ?? id, type: 'room' as const })),
+    ...roomIds.flatMap(id => { const room = rooms[id]; return room && room.status === 'active' && room.permissions.canRead ? [{ id, name: room.name, detail: 'Room', keywords: room.name, type: 'room' as const }] : []; }),
     ...playlists.map(playlist => ({ id: playlist.id, name: playlist.name, detail: 'Playlist', keywords: `${playlist.name} ${playlist.description}`, type: 'playlist' as const })),
     ...songs.map(song => ({ id: song.id, name: song.title, detail: `Song · ${song.artist}`, keywords: `${song.title} ${song.artist} ${song.album} ${song.genres.join(' ')}`, type: 'song' as const })),
-    ...mockAccounts.map(account => {
-      const person = account.id === 'self' ? profile : account;
-      return { id: account.id, name: person.displayName, detail: `Profile · @${person.username}`, keywords: `${person.displayName} ${person.username}`, type: 'profile' as const, status: account.id === 'self' ? accountStatus : account };
-    }),
+    ...people.map(person => ({ id: person.id, name: person.displayName, detail: `Profile · @${person.username}`, keywords: `${person.displayName} ${person.username}`, type: 'profile' as const })),
   ].filter(item => terms.every(term => normalize(item.keywords).includes(term))) : [];
 
   const sections = ([['room', 'Rooms'], ['playlist', 'Playlists'], ['song', 'Songs'], ['profile', 'Profiles']] as const)
@@ -71,7 +75,7 @@ export default function SearchModal({ visible, onClose }: { visible: boolean; on
 
   function renderArtwork(item: typeof results[number]) {
     if (item.type === 'profile') {
-      const person = item.id === 'self' ? profile : mockAccounts.find(account => account.id === item.id);
+      const person = item.id === account?.id ? profile : null;
       return <ArtworkImage key={person?.avatarUri ?? 'default-avatar'} source={person?.avatarUri ? { uri: person.avatarUri } : defaultAvatar} fallback={defaultAvatar} />;
     }
     if (item.type === 'song') return <ArtworkImage source={getSong(item.id)?.cover ?? defaultCover} fallback={defaultCover} />;
@@ -116,6 +120,7 @@ export default function SearchModal({ visible, onClose }: { visible: boolean; on
         <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.results}>
           {!search && <Text style={styles.hint}>Search rooms, playlists, songs and profiles.</Text>}
           {loading && <SearchResultsSkeleton />}
+          {!loading && !!roomError && <Text accessibilityRole="alert" style={styles.hint}>{roomError}</Text>}
           {!!search && !loading && results.length === 0 && <Text style={styles.hint}>No results found. Try another name, artist or username.</Text>}
           {!loading && sections.map(section => <View key={section.type} style={styles.section}>
             <Text accessibilityRole="header" style={styles.sectionTitle}>{section.title}</Text>

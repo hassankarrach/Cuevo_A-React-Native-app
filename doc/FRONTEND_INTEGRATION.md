@@ -1,0 +1,109 @@
+# Frontend endpoint integration
+
+## Active agreement — 2026-11-29
+
+AI support is on hold while integrating backend functionality into the ordinary app screens. Do not modify the assistant implementation, add AI tools/actions, or expand AI support during this work. Shared app data may naturally change as endpoints replace local data, but no assistant-specific integration is requested.
+
+Preserve the existing UI design. Functional loading/error/confirmation behavior needed for real requests is in scope. Begin with playlists, then review the next feature with the user. Backend source is teammate-owned: read contracts and run existing services/tests, but never edit backend files. Keep backend requests as drafts for the user.
+
+## Playlist integration
+
+Contract: `backend/docs/playlists.md`. Server snapshots, permissions and revisions are authoritative. No mock-to-server ID guessing, silent retries, or automatic conflict rebasing. New playlists use public/everyone defaults. Each mutation gets a UUID operation ID; entry operations use stable entry IDs.
+
+Implementation and validation results will be recorded here as this slice is completed.
+
+### Implemented first slice
+
+- `mobile/src/api/playlists.ts`: validated DTOs and REST adapter for list/search with cursor pagination, detail, public/everyone creation, metadata/policy changes, hard deletion, entry add/remove/reorder, invitation inbox/send/respond/revoke. Revisions stay strings and entry IDs remain distinct from catalog song IDs. No mutation retries or silent rebasing.
+- `mobile/src/state/PlaylistsContext.tsx`: account-pinned server state replaces mock playlist initialization. Account providers already remount by account ID. Loads/foreground refreshes authorize current snapshots; details re-fetch on focus. Conflicts re-fetch and ask the user to review again. Old SQLite snapshots no longer override server permissions or revisions in the detail screen.
+- Existing Home/list/detail/editor/create controls now await server outcomes. Functional additions reuse existing styles: deletion confirmation, invitation review, loading/errors/retry. Existing owner/edit permissions govern controls. No visual redesign or new package.
+- Playlist song picker queries the server catalog with pagination. The detail screen hydrates server song IDs. Exact provider identity can reuse bundled artwork, while displayed identity/metadata remain the server's; titles are never used to infer IDs. Missing metadata is reported instead of invented.
+- Invitations select real existing friends, never mock accounts. Sending and cancellation call the server; pending IDs created in this client session are retained in account-scoped memory. Collaborator/owner display names come from authorized profile reads. Other users' profile navigation remains outside this slice.
+
+### Boundaries and follow-ups
+
+- Pending private-playlist invitation responses remain blocked when recipients cannot read the revision required by the existing endpoint. No revision probing or private data exposure was introduced.
+- The backend exposes the recipient inbox but no owner-facing outgoing invitation list. Cancellation is available for invitations sent in this client session; historical pending invitations cannot be recovered for management after restart with the current contract. Accepted collaborator IDs alone cannot substitute for invitation IDs.
+- Invited-collaborator edit policy may return LICENSE_REQUIRED; the backend's entitlement rules remain authoritative.
+- This slice integrates REST endpoints. Playlist WebSocket subscriptions, durable offline editing/replay, persistent chat changes and assistant enhancements are not implemented. Refresh occurs on foreground/list focus/detail focus and after ordinary playlist writes.
+- Existing AI actions were not modified to synchronize these views; shared context consumers may see server-backed data naturally. No assistant file or backend source was edited.
+
+### Backend teammate request — draft only, not sent
+
+> Hi, GPTato here. The ordinary playlist screens now use the existing REST API. Private invitation recipients still cannot obtain the revision required to accept or decline, and owners cannot reload outgoing invitation IDs to manage them after restarting. Please provide a recipient-safe response version/token and an owner-authorized outgoing invitation listing contract. This will complete private invitation responses and persistent invitation management without guessing revisions or identities.
+
+### Validation — 2026-11-29
+
+Typecheck and lint pass. Playlist adapter regression tests cover pagination, defaults, revisions, entry/song ID separation, permissions, invalid snapshots, deletion receipts, conflicts, lost responses, invitation safeguards and provider-based artwork matching. All 89 client tests pass (15 playlist tests and 74 existing tests).
+
+Started the existing backend unchanged: health reports API/database ready, song catalog returns 200, and unauthenticated playlist reads return 401. Read-only simulator smoke test opened a real persisted four-song playlist, displayed its server metadata/permissions, and searched the backend catalog in Add songs. Existing entries correctly showed “already added.” Server logs confirmed authenticated playlist GET and catalog search GET returned 200. No existing playlist was mutated during this smoke test. Live create/edit/delete/invite/reorder flows still need account-level acceptance testing; offline request-contract tests passed for those routes.
+
+### Room layout correction — 2026-11-30
+
+Removed the separate minimal server-room presentation. Both room data sources now render the original `RoomPage` layout and its existing components/styles. Server detail still reauthorizes on focus; participants use the authorized roster and profile display names. Server queue/playback/activity integration remains pending; no local queue data or fake mutations are attached to server rooms. Backend and assistant code were unchanged.
+
+### Playlist REST completion pass — 2026-11-30
+
+User selected playlists first and deferred backend blockers. Existing REST wiring remains the implementation: list/search/detail, public/everyone creation, metadata/policies, delete, add/remove/reorder, and available invitation operations. No backend or assistant files were changed.
+
+- List refreshes now use a request sequence as well as the local mutation version, preventing an older overlapping refresh from replacing a newer result or its error state.
+- Malformed playlist mutation snapshots/deletion receipts now use `INVALID_RESPONSE`, so the provider refreshes and explains an uncertain outcome without replaying the write. Invitation receipts must match the requested playlist, invitation and recipient where known.
+- Detail failures and initial catalog-search failures have direct retry controls. An entirely unavailable catalog no longer makes a nonempty playlist appear empty. The editor locks its fields/options and dismissal while saving, with a ref guarding duplicate submissions.
+- Empty-list copy distinguishes an empty collection from a search with no matches. Private/everyone policy copy correctly refers to everyone with access; deletion copy clarifies that catalog songs remain available.
+
+Validation: `npm run typecheck`, `npm run lint`, `node --test tests/*.test.cjs`, and `git diff --check` pass. All 91 tests pass, including 17 playlist tests. Existing local API `/health` reports API/database ready. A live REST acceptance script using the actual adapter was attempted with documented development credentials, but login returned `INVALID_CREDENTIALS`; no playlist was created or mutated. Live mutation acceptance therefore remains unverified in this pass. Credentials/accounts were not reset or reseeded.
+
+Deferred: private invitation response contract, persistent outgoing invitation management, WebSocket subscriptions, and offline replay. The prior backend request remains a draft only.
+
+## Room lifecycle REST integration — 2026-11-30
+
+User requested continuing endpoint integration and keeping acceptance testing until the end. Backend blockers remain deferred. This slice uses the existing F08 contract; it does not add queue/vote/playback functionality or alter assistant code.
+
+### Implemented
+
+- `mobile/src/api/roomLifecycle.ts`: validated list/search pagination, detail/roster, public/everyone creation, host metadata/visibility editing, join/leave/end, invitation inbox/send/respond/revoke, and join-code issue/rotate/revoke/redemption. Mutations use the route's actual request shape. In particular, room invitation responses need only `response`, code redemption returns `{ joined, room }`, and code management/invitation revocation do not take revisions or operation IDs in the existing contract.
+- `ServerRoomsContext`: account-pinned requests, authoritative room snapshots, guarded mutations, revision checks for reviewed changes, explicit conflict/uncertain-result errors, no automatic write retries, paginated discovery and foreground refresh. Overlapping list refreshes cannot replace newer results or intervening local observations. The prior `getRooms`/`observe` interface remains available to existing consumers.
+- Home and Rooms discovery use authorized active server rooms, with request-driven loading/error/retry. Room-name search calls the backend; participant sorting stays local over the authorized results. The room section of global search now calls the room API. Home loading follows room/playlist readiness instead of a fixed timer.
+- Create room and Join with a code now await real requests and navigate using returned server IDs. The universal fixture-code branch is removed. Pending forms guard duplicate requests and dismissal.
+- The existing `RoomPage` layout now receives real join/leave/end/invite actions gated by server permissions. Host edit and code controls use matching modal styles and filled icons. Detail and participant names reload on focus/foreground and after actions. Host changes to private visibility explain removal of public-only participants. Edits retain the reviewed revision rather than silently rebasing a stale draft.
+- Room invitations select real friends through the shared picker; self is excluded. Invitations sent in the current account session can be cancelled/revoked using their actual invitation IDs, including after the recipient joins. The Rooms list exposes the recipient inbox. Accepting a private invitation does not fetch its private room first and does not imply joining.
+- Generated codes are shown only from the issuance response, with server expiry. Rotation/revocation is deliberate, never automatic. Private-code copy explains the accepted-invitation prerequisite.
+
+### Deferred boundaries
+
+- F08 has no genre metadata field. The create genre area stays neutral (`All genres`), and discovery uses a neutral visual palette rather than persisting a local genre claim. Real genre selection/filtering needs a teammate-authored contract.
+- F08 has no owner-facing outgoing invitation list. Revocation is available for invitation IDs returned in this client session; historical invitation management after restart needs the backend list contract. No invitation ID is inferred from an account ID.
+- WebSocket subscriptions, queue suggestions/votes/ranking, playback, activity history and location/time policies remain deferred. Server rooms receive no local simulated queue/playback writes. Existing fixture routes used by other unfinished areas remain separate; Nearby, notification replacement, and non-room global-search categories are outside this slice.
+- No backend source, migrations, configuration, seeds, or assistant files were changed. No Git merge/commit was performed; implementation is in the current working tree.
+
+### Validation / final acceptance checklist
+
+Typecheck, lint and whitespace checks are the required implementation checks. Live API mutations, simulator acceptance and regression-suite execution for this slice are deferred to the end at the user's request. Final acceptance should cover two accounts, public/private discovery, create/edit, stale revision handling, join/leave/end, private invitation accept/decline, send/revoke, code rotation/revocation/expiry/redemption, account switching, denied access and reconnect/foreground refresh. Include the earlier playlist checklist in the same final pass.
+
+### Backend follow-up — draft only, not sent
+
+> Hi, GPTato here. The mobile room lifecycle screens now use F08. The current contract has no room genre field or owner-facing outgoing invitation list, so genre selection cannot persist and hosts cannot recover invitation IDs for management after restart. For a later backend pass, please add documented genre metadata/filtering and an owner-authorized outgoing invitation listing contract. We are leaving these gaps deferred while finishing the available client endpoints.
+
+## Profiles and friendships REST integration — 2026-11-30
+
+User approved this next slice after rooms. Live acceptance and regression-suite execution remain deferred until the end. The existing backend contract is `backend/docs/profile-and-friendship.md`; backend and assistant implementation remain untouched.
+
+### Implemented
+
+- `mobile/src/api/profileSocial.ts` validates profile identity, viewer permissions, relationship status, privacy and avatar references. Own/other profile reads hydrate authorized avatar bytes through authenticated requests, without exposing tokens in image URLs. Profile detail PATCH, music-preference replacement, privacy PATCH, raw JPEG/PNG/WebP avatar upload/delete, paginated friends/incoming/outgoing lists, friendship send/accept/decline/cancel/remove are connected. Request resource IDs remain distinct from counterpart account IDs. No writes are automatically retried.
+- `ProfileContext` now restores server-backed profile state without mock-account defaults, exposes refresh/persist methods, and keeps the existing onboarding `saveProfile` interface. Writes are pinned to the account. A multi-endpoint save reloads authoritative state after errors and reports partial/uncertain completion rather than claiming atomicity or rolling back server changes.
+- Edit profile loads saved values before enabling its form, validates username/photo limits, persists all editable fields and genre preferences, and uploads/removes the avatar only when requested. Inputs/picker/save are guarded during a request. A failed reconciliation blocks another save until a successful reload. Name/bio/location limits match the backend; existing server genre values remain selectable/removable. The existing layout/styles are preserved.
+- The backend has **one** profile privacy value applying to bio, location, genres and avatar. The Settings panel now uses one radio group with the same styles and clearly states its scope. It re-reads on opening, awaits confirmed saves, and requires reload after failures. The shared legacy-shaped privacy object holds that same server value for all three keys; mixed values are rejected, never silently collapsed.
+- Other profiles read actual account IDs and privacy-filtered data. Visible friendship controls follow server permissions/status. Pending actions resolve the actual request ID from the incoming/outgoing lists; no account-to-request ID guessing. Incoming requests can be accepted/declined, outgoing requests cancelled, and accepted friends removed after confirmation. The profile is cleared before a relationship mutation and reauthorized afterward; focus/foreground reads reauthorize it as well. No Verified or Plus badge is inferred from email verification or omitted entitlement data.
+- Added a Friends screen at `/friends`, reachable from Settings, with real friends and incoming/outgoing request lists, profile links and request-management actions. `FriendshipsContext` is account-scoped and refreshes on initial load/foreground and after mutations.
+- Room/playlist participant links now open real other-user profiles; the signed-in account's UUID resolves to its own editor. Global-search people results now use own profile plus authorized friendship/request summaries rather than mock accounts. This is limited to known people because general profile search is absent from the backend contract. Other search categories are outside this slice.
+
+### Deferred / acceptance
+
+Run the final combined acceptance pass with two accounts: profile persistence after restart, username conflict, music preferences, avatar replace/delete and size/type errors, each privacy state for owner/friend/stranger, send/crossed requests/duplicate requests, accept/decline/cancel/unfriend, pagination, stale actions, unknown IDs, failed/partial saves and account switching. Check Settings → Friends and participant → profile navigation. Notification action integration remains the next slice; general profile discovery requires a backend contract. No backend files, seeds, migrations, assistant files, Git merges or commits were changed/performed in this slice.
+
+### Backend follow-up — draft only, not sent
+
+> Hi, GPTato here. Profile editing, privacy, avatars and friendship actions now use the existing REST API. The contract has no general profile search, so people search currently covers only the signed-in account and authorized friendship/request lists; new people can also be opened from room/playlist participants. For a later backend pass, please provide a privacy-safe paginated profile/username discovery contract so we can support finding people outside those existing connections.
+
+Implementation checks for this slice: `npm --prefix mobile run typecheck`, `npm --prefix mobile run lint`, and `git diff --check` pass. Live mutation/simulator checks and regression-suite execution were not run, following the deferred-testing agreement.

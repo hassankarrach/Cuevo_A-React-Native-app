@@ -1,27 +1,35 @@
 import { StyleSheet, View } from 'react-native';
 
-// Layer broad, transparent color fields over charcoal to echo the portrait mesh.
+// Feathered, overlapping ellipses form a soft diagonal ribbon of brand color.
 export default function SubscriptionBackground() {
   return <View pointerEvents="none" accessible={false} accessibilityElementsHidden style={styles.background}>
-    <View style={[StyleSheet.absoluteFill, styles.orange]} />
-    <View style={[StyleSheet.absoluteFill, styles.coral]} />
-    <View style={[StyleSheet.absoluteFill, styles.cream]} />
-    <View style={[StyleSheet.absoluteFill, styles.edge]} />
+    <View style={styles.peachCloud} />
+    <View style={styles.coralCloud} />
+    <View style={styles.orangeRibbon} />
+    <View style={styles.apricotTail} />
   </View>;
 }
 
 const styles = StyleSheet.create({
-  background: { ...StyleSheet.absoluteFill, overflow: 'hidden', backgroundColor: '#202020' },
-  orange: {
-    backgroundImage: 'linear-gradient(to bottom, #FFE8C7 0%, #FFB18D 10%, #FF7147 22%, #F52C17 34%, #8D3023 46%, #372622 60%, #202020 74%)',
+  background: { ...StyleSheet.absoluteFill, overflow: 'hidden', backgroundColor: '#FFFEFC' },
+  peachCloud: {
+    position: 'absolute', top: '-12%', left: '-22%', width: '104%', height: '85%',
+    transform: [{ rotate: '-16deg' }],
+    backgroundImage: 'radial-gradient(ellipse closest-side at 50% 50%, rgba(255,190,153,0.78) 0%, rgba(255,205,176,0.68) 28%, rgba(255,222,204,0.4) 55%, rgba(255,238,225,0.12) 78%, transparent 100%)',
   },
-  coral: {
-    backgroundImage: 'radial-gradient(ellipse farthest-corner at 95% 27%, rgba(255,95,52,0.85) 0%, rgba(255,64,26,0.35) 25%, rgba(255,64,26,0) 57%)',
+  coralCloud: {
+    position: 'absolute', top: '10%', right: '-31%', width: '110%', height: '94%',
+    transform: [{ rotate: '16deg' }],
+    backgroundImage: 'radial-gradient(ellipse closest-side at 50% 50%, rgba(255,112,78,0.62) 0%, rgba(255,143,111,0.5) 32%, rgba(255,184,153,0.28) 58%, rgba(255,217,192,0.08) 80%, transparent 100%)',
   },
-  cream: {
-    backgroundImage: 'radial-gradient(ellipse farthest-corner at 20% -8%, rgba(255,255,223,1) 0%, rgba(255,240,196,0.85) 12%, rgba(255,210,163,0.25) 27%, rgba(255,210,163,0) 44%)',
+  orangeRibbon: {
+    position: 'absolute', top: '41%', right: '-8%', width: '65%', height: '64%',
+    transform: [{ rotate: '32deg' }],
+    backgroundImage: 'radial-gradient(ellipse closest-side at 50% 50%, rgba(255,77,36,0.82) 0%, rgba(255,102,57,0.64) 27%, rgba(255,147,98,0.35) 53%, rgba(255,191,146,0.12) 76%, transparent 100%)',
   },
-  edge: {
-    backgroundImage: 'linear-gradient(to right, rgba(255,231,179,0.24) 0%, rgba(255,201,127,0) 5%, rgba(255,201,127,0) 96%, rgba(255,223,166,0.15) 100%)',
+  apricotTail: {
+    position: 'absolute', top: '62%', right: '10%', width: '79%', height: '45%',
+    transform: [{ rotate: '40deg' }],
+    backgroundImage: 'radial-gradient(ellipse closest-side at 50% 50%, rgba(255,157,85,0.5) 0%, rgba(255,186,132,0.3) 40%, rgba(255,215,176,0.1) 72%, transparent 100%)',
   },
 });

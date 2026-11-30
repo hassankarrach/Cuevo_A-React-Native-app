@@ -5,7 +5,7 @@ import { StyleSheet, TextInput, View } from 'react-native';
 import { colors } from '../../theme/colors';
 import { fonts } from '../../theme/fonts';
 
-export default function JoinCodeInput({ value, onChange, onSubmit }: { value: string[]; onChange: (value: string[]) => void; onSubmit: () => void }) {
+export default function JoinCodeInput({ value, onChange, onSubmit, editable = true }: { editable?: boolean; value: string[]; onChange: (value: string[]) => void; onSubmit: () => void }) {
   const styles = useThemedStyles(baseStyles);
   const colors = useAppColors();
 
@@ -25,7 +25,7 @@ export default function JoinCodeInput({ value, onChange, onSubmit }: { value: st
     onChange(next);
   }
   return <View style={styles.row}>
-    {value.map((letter, index) => <TextInput keyboardAppearance={colors.dark ? 'dark' : 'light'} key={index}
+    {value.map((letter, index) => <TextInput editable={editable} keyboardAppearance={colors.dark ? 'dark' : 'light'} key={index}
       ref={input => { inputs.current[index] = input; }}
       value={letter} onChangeText={text => change(text, index)}
       onFocus={() => setFocused(index)} onBlur={() => setFocused(null)}

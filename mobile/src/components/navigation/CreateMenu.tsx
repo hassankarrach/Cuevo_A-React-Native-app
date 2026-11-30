@@ -16,7 +16,7 @@ import { colors } from '../../theme/colors';
 import { fonts } from '../../theme/fonts';
 
 import { usePlaylists } from '../../state/PlaylistsContext';
-import { useMockRooms, type RoomVisibility } from '../../state/MockRoomsContext';
+import { useServerRooms } from '../../state/ServerRoomsContext';
 import { showToast } from '../../utils/toast';
 
 type Action = 'room' | 'join' | 'playlist';
@@ -33,37 +33,43 @@ export default function CreateMenu({ onClose, blurTarget }: { onClose: () => voi
   const insets = useSafeAreaInsets();
   const [action, setAction] = useState<Action | null>(null);
   const [value, setValue] = useState('');
-  const [visibility, setVisibility] = useState<RoomVisibility>('public');
-  const [genre, setGenre] = useState('Mixed');
+  const [visibility, setVisibility] = useState<'public' | 'private'>('public');
   const [code, setCode] = useState<string[]>(Array(6).fill(''));
   const [error, setError] = useState('');
   const submitted = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const [saving, setSaving] = useState(false);
   const { createPlaylist } = usePlaylists();
-  const { rooms, createRoom, setJoined } = useMockRooms();
-  function join() {
+  const { createRoom, joinByCode } = useServerRooms();
+  const close = () => { if (!submitted.current) onClose(); };
+  async function join() {
     if (submitted.current) return;
-    if (code.join('') !== 'AAAAAA') {
-      showToast('error', 'Invalid invite code', 'Check your six-character code and try again.');
-      return;
-    }
-    if (rooms['on-repeat']?.playback.ended) { showToast('error', 'Room has ended', 'This room is now available to view only.'); return; }
-    submitted.current = true;
-    setJoined('on-repeat', true);
-    onClose();
-    router.push({ pathname: '/room/[id]', params: { id: 'on-repeat' } });
-    // Wait for the native modal to dismiss so the root toast host receives this.
-    setTimeout(() => showToast('success', 'Joined room', 'On Repeat'), 500);
+    submitted.current = true; setSaving(true); setError('');
+    try {
+      const room = await joinByCode(code.join(''));
+      if (!mounted.current) return;
+      onClose();
+      router.push({ pathname: '/room/[id]', params: { id: room.id } });
+      setTimeout(() => showToast('success', 'Joined room', room.name), 500);
+    } catch (cause) { if (mounted.current) setError(cause instanceof Error ? cause.message : 'Could not join room.'); }
+    finally { submitted.current = false; if (mounted.current) setSaving(false); }
   }
-  function create() {
+  async function create() {
     if (action !== 'room' && action !== 'playlist') return;
     const name = value.trim();
     if (!name) { setError(`Enter a ${action === 'room' ? 'room' : 'playlist'} name.`); return; }
     if (submitted.current) return;
     submitted.current = true;
-    const id = action === 'room' ? createRoom(name, { visibility, genre }) : createPlaylist(name);
-    onClose();
-    router.push({ pathname: action === 'room' ? '/room/[id]' : '/playlist/[id]', params: { id } });
-    showToast('success', action === 'room' ? 'Room created' : 'Playlist created', name);
+    setSaving(true);
+    try {
+      const id = action === 'room' ? await createRoom(name, visibility) : await createPlaylist(name);
+      if (!mounted.current) return;
+      onClose();
+      router.push({ pathname: action === 'room' ? '/room/[id]' : '/playlist/[id]', params: { id } });
+      showToast('success', action === 'room' ? 'Room created' : 'Playlist created', name);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not create item.'); submitted.current = false; }
+    finally { setSaving(false); }
   }
   const current = actions.find((item) => item.id === action);
 
@@ -74,9 +80,9 @@ export default function CreateMenu({ onClose, blurTarget }: { onClose: () => voi
   }, [action, onClose]);
 
   if (!action) return (
-    <View style={styles.floatingOverlay} accessibilityViewIsModal onAccessibilityEscape={onClose}>
+    <View style={styles.floatingOverlay} accessibilityViewIsModal onAccessibilityEscape={close}>
       <CreateMenuBackdrop blurTarget={blurTarget} />
-      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss actions" />
+      <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel="Dismiss actions" />
       <View pointerEvents="box-none" style={[styles.floatingMenu, { bottom: Math.max(insets.bottom, 16) + 92, top: insets.top + 20 }]}>
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.floatingActions}>
           {actions.map((item, index) => (
@@ -93,7 +99,7 @@ export default function CreateMenu({ onClose, blurTarget }: { onClose: () => voi
           ))}
         </ScrollView>
       </View>
-      <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close actions"
+      <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close actions"
         style={({ pressed }) => [styles.floatingClose, { bottom: Math.max(insets.bottom, 16) + 1 }, pressed && styles.floatingPressed]}>
         <Ionicons name="close" size={30} color={colors.text} accessible={false} />
       </Pressable>
@@ -102,40 +108,36 @@ export default function CreateMenu({ onClose, blurTarget }: { onClose: () => voi
 
 
   return (
-    <Modal transparent animationType="fade" onRequestClose={onClose}>
+    <Modal transparent animationType="fade" onRequestClose={close}>
       <ToastViewport>
       <KeyboardAvoidingView style={[styles.overlay, { paddingTop: Math.max(insets.top, 20), paddingBottom: Math.max(insets.bottom, 20) }]} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss actions" />
-        <View style={styles.sheet} accessibilityViewIsModal onAccessibilityEscape={onClose}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel="Dismiss actions" />
+        <View style={styles.sheet} accessibilityViewIsModal onAccessibilityEscape={close}>
         <ModalSurface solid />
           <View style={styles.header}>
-            {action && <Pressable onPress={() => { setAction(null); setVisibility('public'); setGenre('Mixed'); setValue(''); setError(''); setCode(Array(6).fill('')); }} accessibilityRole="button" accessibilityLabel="Back to actions" style={styles.iconButton}><Ionicons name="arrow-back" size={22} color={colors.text} /></Pressable>}
+            {action && <Pressable disabled={saving} onPress={() => { setAction(null); setVisibility('public'); setValue(''); setError(''); setCode(Array(6).fill('')); }} accessibilityRole="button" accessibilityLabel="Back to actions" style={styles.iconButton}><Ionicons name="arrow-back" size={22} color={colors.text} /></Pressable>}
             <Text accessibilityRole="header" style={styles.title}>{current?.title ?? 'Make room for music.'}</Text>
-            <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close actions" style={styles.iconButton}><Ionicons name="close" size={22} color={colors.textSecondary} /></Pressable>
+            <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close actions" style={styles.iconButton}><Ionicons name="close" size={22} color={colors.textSecondary} /></Pressable>
           </View>
           <ScrollView style={styles.formScroll} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
             <View style={styles.form}>
               <Text style={styles.label}>{action === 'join' ? 'Invite code' : action === 'room' ? 'Room name' : 'Playlist name'}</Text>
-              {action === 'join' ? <JoinCodeInput value={code} onChange={setCode} onSubmit={join} /> :
-                <TextInput keyboardAppearance={colors.dark ? 'dark' : 'light'} value={value} onChangeText={text => { setValue(text); setError(''); }} maxLength={60} autoCapitalize="sentences" autoCorrect={false} placeholder="Give it a name" placeholderTextColor={colors.textSecondary} accessibilityLabel={action === 'room' ? 'Room name' : 'Playlist name'} style={styles.input} selectionColor={colors.primary} />}
+              {action === 'join' ? <JoinCodeInput editable={!saving} value={code} onChange={setCode} onSubmit={join} /> :
+                <TextInput keyboardAppearance={colors.dark ? 'dark' : 'light'} editable={!saving} value={value} onChangeText={text => { setValue(text); setError(''); }} maxLength={100} autoCapitalize="sentences" autoCorrect={false} placeholder="Give it a name" placeholderTextColor={colors.textSecondary} accessibilityLabel={action === 'room' ? 'Room name' : 'Playlist name'} style={styles.input} selectionColor={colors.primary} />}
               {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
               {action === 'room' && <>
                 <Text style={styles.label}>Visibility</Text>
                 <View style={styles.visibilityRow}>
-                  {(['public', 'private'] as const).map(option => <Pressable key={option} onPress={() => setVisibility(option)} accessibilityRole="radio" accessibilityState={{ checked: visibility === option }} style={[styles.visibilityOption, visibility === option && styles.optionSelected]}>
-                    <Ionicons name={option === 'public' ? 'globe-outline' : 'lock-closed-outline'} size={20} color={visibility === option ? colors.primary : colors.textSecondary} />
+                  {(['public', 'private'] as const).map(option => <Pressable key={option} disabled={saving} onPress={() => setVisibility(option)} accessibilityRole="radio" accessibilityState={{ checked: visibility === option }} style={[styles.visibilityOption, visibility === option && styles.optionSelected]}>
+                    <Ionicons name={option === 'public' ? 'globe' : 'lock-closed'} size={20} color={visibility === option ? colors.primary : colors.textSecondary} />
                     <Text style={[styles.optionLabel, visibility === option && styles.optionLabelSelected]}>{option === 'public' ? 'Public' : 'Private'}</Text>
                   </Pressable>)}
                 </View>
                 <Text style={styles.description}>{visibility === 'public' ? 'Anyone can discover and join your room.' : 'Only people you invite can join your room.'}</Text>
                 <Text style={styles.label}>Genre</Text>
-                <View style={styles.genreOptions}>
-                  {['Mixed', 'Pop', 'Disco', 'R&B', 'Hip-hop', 'House', 'Rock', 'Jazz', 'Indie'].map(option => <Pressable key={option} onPress={() => setGenre(option)} accessibilityRole="radio" accessibilityState={{ checked: genre === option }} style={[styles.genreOption, genre === option && styles.optionSelected]}>
-                    <Text style={[styles.optionLabel, genre === option && styles.optionLabelSelected]}>{option}</Text>
-                  </Pressable>)}
-                </View>
+                <View style={styles.genreOptions}><View style={[styles.genreOption, styles.optionSelected]}><Text style={[styles.optionLabel, styles.optionLabelSelected]}>All genres</Text></View></View>
               </>}
-              <PrimaryButton label={action === 'join' ? 'Join room' : current?.title ?? 'Continue'} onPress={action === 'join' ? join : create} />
+              <PrimaryButton disabled={saving} label={saving ? action === 'join' ? 'Joining…' : 'Creating…' : action === 'join' ? 'Join room' : current?.title ?? 'Continue'} onPress={action === 'join' ? join : create} />
             </View>
           </ScrollView>
         </View>

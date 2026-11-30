@@ -1505,3 +1505,62 @@ Home video overlay revised by user: bright brand-orange wash at 76% plus peach/t
 ## AI assistant consolidated learning guide — 2026-11-29
 
 See [AI_ASSISTANT_LEARNING_GUIDE.md](AI_ASSISTANT_LEARNING_GUIDE.md) for the current implementation map, message/action walkthroughs, React Native concepts, eight-session study plan, backend priorities and merge boundary. Earlier entries above preserve experiments; the consolidated guide distinguishes final behavior from superseded trials. Review validation: typecheck, lint and 74 client tests pass.
+
+## Ordinary playlist endpoint integration — 2026-11-29
+
+- AI support is on hold; scope and boundaries are saved in [FRONTEND_INTEGRATION.md](FRONTEND_INTEGRATION.md). No assistant code or tools were added/changed.
+- A server DTO adapter keeps stable entry IDs and revisions separate from presentation fields. Removing a song addresses its playlist entry; reordering sends every stable entry ID once.
+- The shared React provider now loads authenticated server snapshots rather than initial mock arrays. Like a React web data store, its async methods update views only after a confirmed response. An account-pinned request queue prevents a queued write from using another login.
+- Server permission booleans drive controls. Revision conflicts refresh the authorized state and require another deliberate edit; network uncertainty never triggers an automatic write retry.
+- The song picker reuses its layout but fetches/paginates the real catalog for playlists. Server IDs remain server IDs; exact provider IDs may select bundled artwork. Local demo room song selection remains unchanged.
+- Detail focus reauthorizes a playlist rather than restoring an old SQLite snapshot over server state. Native loading/errors/confirmation preserve the existing design while reflecting actual request outcomes.
+
+- Room layout reuse (2026-11-30): extracted the original room JSX/styles into `RoomPage`. Local room state and authorized server snapshots both pass props to that same component, like sharing one React web page across data loaders. Server rooms retain the original vinyl header, participants and tabs; missing queue/playback APIs do not trigger a different design or simulated actions.
+
+- Plus promotion panel (2026-11-30): the footer uses an SVG top edge with a centered concave curve over a light cream native View (the reference supplied the shape only). The price is absolutely positioned across that edge; upgrade text stays in normal layout inside the panel. The SVG uses the current screen width so the curve and price remain centered without a bitmap. Verified in iPhone 17 Simulator; typecheck/lint pass.
+
+- Home room-card glow (2026-11-30): layered native inset shadows follow the rounded bottom corners, like CSS inset box shadows, instead of a straight gradient band. The detail container clips decoration to its existing corner radius.
+
+- Home room-card decoration revision (2026-11-30): replaced the glow with the same gray ribbon image used on the chat screen, at 14% opacity and offset beyond the bottom-right edge. The rounded detail container clips the image; content stays above it.
+
+- Home room-card redesign (2026-11-30): removed the gradient header and centered room/song metadata above a large vinyl cropped at the bottom edge. `RoomVinyl` accepts a size prop and scales its grooves/label; the card clips the record with overflow hidden. Listener avatars/live indicator remain above the record, and the subtle ribbon sits behind it shifted left. Simulator checked; typecheck/lint pass.
+
+- Home room-card genre styling (2026-11-30): live indicator is anchored at the top-right independently of listener avatars. Genre metadata selects a pastel gradient fading into the surface, with white upper/left highlights and tinted lower/right borders; dark mode uses deeper matching tones. Unknown genres use a neutral lavender tint.
+
+- Room palette consistency (2026-11-30): disc labels, card gradients/borders and bottom glows now share `roomPalette.ts`, resolved from the room genre metadata. This removes mismatched fallback disc colors. The bottom glow extends slightly past the clipped edge to cover the thin uncovered strip.
+
+- Room music particles (2026-11-30): staggered Animated values drive genre-colored note icons outward from the record with fading opacity, rotation and scale. Transforms/opacity use the native animation driver; focus cleanup stops loops and Reduce Motion disables them.
+
+## Playlist request completion — 2026-11-30
+
+- Async React data loads can finish in a different order than they start. A request sequence held in `useRef` lets only the latest list refresh commit its result/error; the existing mutation version also protects changes made while a list request was running.
+- A successful HTTP status does not guarantee a usable mutation receipt. Playlist response validation raises `INVALID_RESPONSE` so the client reloads authoritative state and asks the user to check before trying another write.
+- The playlist editor uses a ref for immediate submission protection and state for disabled fields/buttons. This is the same distinction as React web: refs update immediately without rendering; state drives the visible pending UI.
+- Verification: typecheck/lint and all 91 client tests pass. Live mutation verification was blocked by rejected documented demo credentials; no accounts were reset and no backend files changed.
+
+## Room lifecycle integration — 2026-11-30
+
+- A transport adapter maps each existing room route to its documented request/response shape. Similar-looking resources need not share payloads: room invitation responses accept just a response string, while playlist responses currently require a revision. Code redemption returns a wrapper around a room snapshot.
+- `ServerRoomsContext` is the shared React data store; screen-local state holds the current authorized roster and form drafts. Requests are pinned to the signed-in account, and permission flags decide which actions render. The server checks permissions again on every request.
+- The original room component receives real action callbacks through props. This preserves the React Native layout while moving persistence into the shared store. Edit/code dialogs reuse native `Modal`, `Pressable`, and controlled `TextInput` patterns already used by playlists.
+- A reviewed room revision stays attached to an edit draft. A newer observed version requires reviewing again, rather than automatically saving a stale draft against that newer version.
+- Home's skeleton now follows actual room/playlist loading rather than a demo timer. Live acceptance and regression execution are deferred until the full integration pass ends, as requested.
+
+## Profiles and friendships integration — 2026-11-30
+
+- Profile fields, genre preferences and avatars use separate HTTP endpoints. A Save operation is therefore a sequence, not a transaction: if one step fails, reload the saved profile, explain partial completion and require review before another write. The draft remains screen-local; confirmed server state lives in the shared React provider.
+- A device photo URI is only for the local preview. The picker also returns base64; the adapter sends decoded raw bytes with the matching image MIME type. Authorized avatar reads become in-memory data URLs for native Image, so bearer tokens never enter image URLs.
+- The backend exposes one profile visibility setting. The existing privacy UI now represents that real choice instead of pretending each field has an independent server setting.
+- Friendship request IDs identify a relationship resource; account IDs identify the other person. Accept/decline/cancel use the former, while profile reads and unfriend use the latter. Server permissions and relationship status control the available buttons.
+- Profile and friends screens refresh on focus. Clearing other-user profile data before changing a friendship ensures the next rendered private fields come from a newly authorized response. Requests are pinned to the account, and no mutation automatically retries.
+- Added a small Expo Router `/friends` entry pointing to a screen outside `src/app`, consistent with the existing route/screen separation. All acceptance and regression execution remains on the final integration checklist.
+
+## Welcome swipe control — 2026-11-30
+
+- Replaced the welcome Get started button with a native draggable arrow handle and “Swipe to get started” label. A completed swipe opens the existing account-setup flow; a short/cancelled gesture returns the handle to the start. Screen readers can activate the same action without dragging.
+- The user's follow-up overrides the earlier radius requirement: the track is fully pill-shaped and the orange handle is circular, matching the supplied reference. The translucent surface, white 1.5px glass border, 45-intensity blur and soft shadow reuse the Home bottom navigation treatment.
+- `BlurTargetView` marks the existing welcome background as the Android blur source. Gesture responder callbacks update an Animated translation without rendering on every movement; completion/reset respect Reduce Motion. No dependency, backend or assistant change was needed.
+
+- Home initial skeleton timing (2026-11-30): an uncached mount keeps the skeleton for at least two seconds, while requests start immediately. Slow requests keep it visible longer. The initial timer is skipped when both providers already finished loading, so returning to cached Home does not add another delay. Effect cleanup cancels the timer on unmount.
+
+- Cuevo Plus soft gradient (2026-11-30): replaced the dark full-screen gradient with feathered peach, coral, orange and apricot ellipses on a warm white base. Rotating and overlapping native radial-gradient Views creates the reference's flowing color-cloud effect without a bitmap or new dependency. Headline, close control, status bar and included-plan copy now use dark/orange tones for contrast on the lighter background; layout and purchase controls are unchanged.

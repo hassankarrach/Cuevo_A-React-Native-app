@@ -2,7 +2,7 @@ import { useThemedStyles } from '../../../theme/useThemedStyles';
 import { useAppColors } from '../../../theme/useAppColors';
 import ModalSurface from '../../../components/ModalSurface';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import PrimaryButton from '../../../components/PrimaryButton';
@@ -10,7 +10,7 @@ import { playlistEditPolicy, type Playlist, type PlaylistDetails } from '../../.
 import { colors } from '../../../theme/colors';
 import { fonts } from '../../../theme/fonts';
 
-export default function EditPlaylistModal({ playlist, onClose, onSave }: { playlist: Playlist; onClose: () => void; onSave: (details: PlaylistDetails) => void }) {
+export default function EditPlaylistModal({ playlist, onClose, onSave }: { playlist: Playlist; onClose: () => void; onSave: (details: PlaylistDetails) => Promise<void> }) {
   const styles = useThemedStyles(baseStyles);
   const colors = useAppColors();
 
@@ -20,40 +20,47 @@ export default function EditPlaylistModal({ playlist, onClose, onSave }: { playl
   const [isPrivate, setPrivate] = useState(playlist.private);
   const [policy, setPolicy] = useState(playlistEditPolicy(playlist));
   const [error, setError] = useState('');
-  function save() {
+  const [saving, setSaving] = useState(false);
+  const pending = useRef(false);
+  const close = () => { if (!pending.current) onClose(); };
+  async function save() {
+    if (pending.current) return;
     if (!name.trim()) { setError('Enter a playlist name.'); return; }
-    onSave({ name: name.trim(), description: description.trim(), private: isPrivate, editPolicy: policy });
+    pending.current = true; setSaving(true); setError('');
+    try { await onSave({ name: name.trim(), description: description.trim(), private: isPrivate, editPolicy: policy }); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save playlist.'); }
+    finally { pending.current = false; setSaving(false); }
   }
   function option(label: string, selected: boolean, onPress: () => void, hint?: string) {
-    return <Pressable key={label} accessibilityRole="radio" accessibilityState={{ checked: selected }} onPress={onPress} style={[styles.option, selected && styles.selected]}>
+    return <Pressable key={label} accessibilityRole="radio" disabled={saving} accessibilityState={{ checked: selected, disabled: saving }} onPress={onPress} style={[styles.option, selected && styles.selected]}>
       <View style={styles.optionCopy}><Text style={styles.optionLabel}>{label}</Text>{hint && <Text style={styles.hint}>{hint}</Text>}</View>
       <Ionicons name={selected ? 'checkmark-circle' : 'ellipse'} size={22} color={selected ? colors.primary : '#DDD5CC'} />
     </Pressable>;
   }
-  return <Modal transparent animationType="fade" onRequestClose={onClose}>
+  return <Modal transparent animationType="fade" onRequestClose={close}>
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={[styles.overlay, { paddingTop: Math.max(insets.top, 20), paddingBottom: Math.max(insets.bottom, 20) }]}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="Cancel playlist edits" />
-      <View style={styles.sheet} accessibilityViewIsModal onAccessibilityEscape={onClose}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel="Cancel playlist edits" />
+      <View style={styles.sheet} accessibilityViewIsModal onAccessibilityEscape={close}>
         <ModalSurface />
-        <View style={styles.header}><Text accessibilityRole="header" style={styles.title}>Edit playlist</Text><Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close playlist editor" style={styles.close}><Ionicons name="close" size={24} color={colors.textSecondary} /></Pressable></View>
+        <View style={styles.header}><Text accessibilityRole="header" style={styles.title}>Edit playlist</Text><Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close playlist editor" style={styles.close}><Ionicons name="close" size={24} color={colors.textSecondary} /></Pressable></View>
         <ScrollView style={styles.formScroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.form}>
           <Text style={styles.label}>Playlist name</Text>
-          <TextInput keyboardAppearance={colors.dark ? 'dark' : 'light'} value={name} onChangeText={text => { setName(text); setError(''); }} maxLength={60} accessibilityLabel="Playlist name" placeholder="Give it a name" placeholderTextColor={colors.textSecondary} style={styles.input} selectionColor={colors.primary} />
+          <TextInput editable={!saving} keyboardAppearance={colors.dark ? 'dark' : 'light'} value={name} onChangeText={text => { setName(text); setError(''); }} maxLength={100} accessibilityLabel="Playlist name" placeholder="Give it a name" placeholderTextColor={colors.textSecondary} style={styles.input} selectionColor={colors.primary} />
           {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
           <Text style={styles.label}>Description</Text>
-          <TextInput keyboardAppearance={colors.dark ? 'dark' : 'light'} value={description} onChangeText={setDescription} maxLength={300} multiline accessibilityLabel="Playlist description" placeholder="What’s this playlist about?" placeholderTextColor={colors.textSecondary} style={[styles.input, styles.description]} selectionColor={colors.primary} />
+          <TextInput editable={!saving} keyboardAppearance={colors.dark ? 'dark' : 'light'} value={description} onChangeText={setDescription} maxLength={1000} multiline accessibilityLabel="Playlist description" placeholder="What’s this playlist about?" placeholderTextColor={colors.textSecondary} style={[styles.input, styles.description]} selectionColor={colors.primary} />
           <Text style={styles.label}>Visibility</Text>
           <View accessibilityRole="radiogroup">
             {option('Public', !isPrivate, () => setPrivate(false), 'Anyone can discover this playlist.')}
-            {option('Private', isPrivate, () => { setPrivate(true); if (policy === 'everyone') setPolicy('collaborators'); }, 'Only invited people can access it.')}
+            {option('Private', isPrivate, () => { setPrivate(true);  }, 'Only invited people can access it.')}
           </View>
           <Text style={styles.label}>Who can edit songs?</Text>
           <View accessibilityRole="radiogroup">
             {option('Only you', policy === 'owner', () => setPolicy('owner'))}
             {option('Invited collaborators', policy === 'collaborators', () => setPolicy('collaborators'))}
-            {!isPrivate && option('Everyone', policy === 'everyone', () => setPolicy('everyone'))}
+            {option('Everyone', policy === 'everyone', () => setPolicy('everyone'), isPrivate ? 'Everyone with access to this playlist.' : undefined)}
           </View>
-          <PrimaryButton label="Save changes" onPress={save} />
+          <PrimaryButton disabled={saving} label={saving ? "Saving…" : "Save changes"} onPress={save} />
         </ScrollView>
       </View>
     </KeyboardAvoidingView>

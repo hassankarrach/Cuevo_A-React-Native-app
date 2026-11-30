@@ -13,7 +13,7 @@ export function goBackFromProfile() {
   else router.replace('/home');
 }
 
-export default function ProfileLayout({ title, children }: { title: string; children: ReactNode }) {
+export default function ProfileLayout({ title, children, backDisabled = false }: { title: string; children: ReactNode; backDisabled?: boolean }) {
   const styles = useThemedStyles(baseStyles);
   const colors = useAppColors();
 
@@ -22,7 +22,7 @@ export default function ProfileLayout({ title, children }: { title: string; chil
     <StatusBar style={colors.dark ? 'light' : 'dark'} />
     <View style={styles.page}>
       <View pointerEvents="box-none" style={styles.header}>
-        <Pressable onPress={goBack} accessibilityRole="button" accessibilityLabel="Back" style={styles.back}>
+        <Pressable disabled={backDisabled} onPress={goBack} accessibilityRole="button" accessibilityLabel="Back" style={styles.back}>
           <Ionicons name="arrow-back" size={23} color={colors.text} accessible={false} />
         </Pressable>
         <Text accessibilityRole="header" style={styles.pageTitle}>{title}</Text>

@@ -1,45 +1,103 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
+import { uuid } from 'expo';
 import { useAuth } from './AuthContext';
+import { ApiError } from '../api/client';
 import { mergeServerRoom, parseServerRoom, type ServerRoom } from '../api/serverRooms';
+import { RoomApi, type RoomDetails, type RoomInvitation } from '../api/roomLifecycle';
 
-const Context = createContext<{ rooms: Record<string, ServerRoom>; getRooms: () => ServerRoom[]; observe: (value: unknown) => void; forget: (id: string) => void } | null>(null);
-export function ServerRoomsProvider({ children }: { children: ReactNode }) {
+function useRoomStore() {
   const { account, requestForAccount } = useAuth();
   const accountId = account?.id;
   const [rooms, setRooms] = useState<Record<string, ServerRoom>>({});
   const snapshot = useRef<Record<string, ServerRoom>>({});
-  const version = useRef(0);
-  const observe = useCallback((value: unknown) => {
-    try { const room = parseServerRoom(value); version.current++; snapshot.current = mergeServerRoom(snapshot.current, room); setRooms(snapshot.current); } catch { /* Other API resources are not room snapshots. */ }
-  }, []);
-  const forget = useCallback((id: string) => { version.current++; const next = { ...snapshot.current }; delete next[id]; snapshot.current = next; setRooms(next); }, []);
-  const getRooms = useCallback(() => Object.values(snapshot.current), []);
-  useEffect(() => {
-    if (!accountId || typeof requestForAccount !== 'function') return;
-    let active = true, loading = false;
-    async function load() {
-      if (loading) return;
-      loading = true; const start = version.current;
-      try {
-        const next: Record<string, ServerRoom> = {};
-        let cursor: string | null = null;
-        for (let page = 0; page < 20; page++) {
-          const result = await requestForAccount(accountId!, `/api/v1/rooms?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`) as { items?: unknown[]; nextCursor?: string | null };
-          if (!active) return;
-          if (!Array.isArray(result.items)) throw new Error('Invalid rooms response');
-          for (const item of result.items) { const room = parseServerRoom(item); next[room.id] = room; }
-          cursor = typeof result.nextCursor === 'string' ? result.nextCursor : null;
-          if (!cursor) break;
-        }
-        if (active && version.current === start) { snapshot.current = next; setRooms(next); }
-      } catch { /* Existing cards remain; opening a card always reauthorizes with the API. */ }
-      finally { loading = false; }
-    }
-    void load();
-    const subscription = AppState.addEventListener('change', state => { if (state === 'active') void load(); });
-    return () => { active = false; subscription.remove(); };
+  const alive = useRef(true), version = useRef(0), refreshSequence = useRef(0), pending = useRef(false);
+  const [loading, setLoading] = useState(true), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const [invitations, setInvitations] = useState<RoomInvitation[]>([]);
+  const [sentInvitations, setSentInvitations] = useState<Record<string, Record<string, string>>>({});
+  const request = useCallback((...args: Parameters<RoomApiRequest>) => {
+    if (!accountId) return Promise.reject(new Error('Sign in to use rooms.'));
+    return requestForAccount(accountId, ...args);
   }, [accountId, requestForAccount]);
-  return <Context.Provider value={{ rooms, getRooms, observe, forget }}>{children}</Context.Provider>;
+  const api = useMemo(() => new RoomApi(request, uuid.v4), [request]);
+  const store = useCallback((next: Record<string, ServerRoom>) => { if (alive.current) { snapshot.current = next; setRooms(next); } }, []);
+  const observe = useCallback((value: unknown) => {
+    // Shared callers can offer other resources; only valid room snapshots enter this store.
+    try { const room = parseServerRoom(value); version.current++; store(mergeServerRoom(snapshot.current, room)); } catch { /* Ignore non-room resources. */ }
+  }, [store]);
+  const forget = useCallback((id: string) => { version.current++; const next = { ...snapshot.current }; delete next[id]; store(next); }, [store]);
+  const getRooms = useCallback(() => Object.values(snapshot.current), []);
+  const refresh = useCallback(() => {
+    const sequence = ++refreshSequence.current, started = version.current;
+    const current = () => alive.current && sequence === refreshSequence.current;
+    return api.list().then(result => {
+      if (current() && version.current === started) store(Object.fromEntries(result.map(room => [room.id, room])));
+      if (current()) setError('');
+    }).catch(cause => { if (current()) setError(cause instanceof Error ? cause.message : 'Could not load rooms.'); })
+      .finally(() => { if (current()) setLoading(false); });
+  }, [api, store]);
+  useEffect(() => {
+    alive.current = true;
+    if (accountId) void refresh();
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active' && accountId) void refresh(); });
+    return () => { alive.current = false; subscription.remove(); };
+  }, [accountId, refresh]);
+  const loadRoom = useCallback(async (id: string) => {
+    try { const room = await api.get(id); observe(room); return room; }
+    catch (cause) { if (cause instanceof ApiError && cause.status === 404) forget(id); throw cause; }
+  }, [api, observe, forget]);
+  const searchRooms = useCallback(async (query: string) => { const result = await api.list(query); result.forEach(observe); return result.map(room => room.id); }, [api, observe]);
+  const loadInvitations = useCallback(async () => { const result = await api.invitations(); if (alive.current) setInvitations(result); return result; }, [api]);
+  async function run<T>(operation: () => Promise<T>, roomId?: string): Promise<T> {
+    if (pending.current) throw new Error('Wait for the current room change to finish.');
+    pending.current = true; setBusy(true); version.current++;
+    try { return await operation(); }
+    catch (cause) {
+      if (roomId) await loadRoom(roomId).catch(() => undefined); else await refresh();
+      if (cause instanceof ApiError && (cause.status === 0 || cause.status >= 500 || cause.code === 'INVALID_RESPONSE')) throw new Error('The change could not be confirmed. Refresh and review before trying again.');
+      if (cause instanceof ApiError && cause.code === 'REVISION_CONFLICT') throw new Error('This room changed. Refresh and review your change before trying again.');
+      throw cause;
+    } finally { pending.current = false; if (alive.current) setBusy(false); }
+  }
+  const currentRoom = (id: string) => { const room = snapshot.current[id]; if (!room) throw new Error('Open the room again before making changes.'); return room; };
+  async function mutate(id: string, operation: (room: ServerRoom) => Promise<ServerRoom>, reviewedRevision?: string) {
+    return run(async () => {
+      const room = currentRoom(id);
+      if (reviewedRevision && room.revision !== reviewedRevision) throw new Error('This room changed. Refresh and review before trying again.');
+      const result = await operation(room); observe(result); return result;
+    }, id);
+  }
+  return {
+    rooms, getRooms, observe, forget, loading, error, busy, refresh, loadRoom, searchRooms, request,
+    createRoom: (name: string, visibility: 'public' | 'private') => run(async () => { const room = await api.create(name, visibility); observe(room); return room.id; }),
+    joinByCode: (code: string) => run(async () => { const room = await api.redeem(code); observe(room); return room; }),
+    join: (id: string, revision?: string) => mutate(id, room => api.join(room), revision),
+    leave: (id: string, revision?: string) => mutate(id, room => api.leave(room), revision),
+    end: (id: string, revision?: string) => mutate(id, room => api.end(room), revision),
+    update: (id: string, details: RoomDetails, revision?: string) => mutate(id, room => api.update(room, details), revision),
+    invitations, loadInvitations, sentInvitations,
+    invite: (id: string, recipientId: string) => run(async () => {
+      const result = await api.invite(currentRoom(id), recipientId);
+      if (alive.current) setSentInvitations(current => ({ ...current, [id]: { ...current[id], [recipientId]: result.id } }));
+      await loadRoom(id); return result;
+    }, id),
+    revoke: (id: string, invitationId: string) => run(async () => {
+      const result = await api.revoke(currentRoom(id), invitationId);
+      if (alive.current) setSentInvitations(current => ({ ...current, [id]: Object.fromEntries(Object.entries(current[id] ?? {}).filter(([, value]) => value !== invitationId)) }));
+      await loadRoom(id); return result;
+    }, id),
+    respondInvitation: (invitation: RoomInvitation, response: 'accepted' | 'declined') => run(async () => {
+      try {
+        await api.respond(invitation, response);
+        if (alive.current) setInvitations(current => current.filter(item => item.id !== invitation.id));
+        await refresh();
+      } catch (cause) { await loadInvitations().catch(() => undefined); throw cause; }
+    }),
+    rotateCode: (id: string) => run(async () => { const result = await api.rotateCode(currentRoom(id)); await loadRoom(id); return result; }, id),
+    revokeCode: (id: string) => run(async () => { await api.revokeCode(currentRoom(id)); await loadRoom(id); }, id),
+  };
 }
+type RoomApiRequest = import('../api/roomLifecycle').RoomRequest;
+const Context = createContext<ReturnType<typeof useRoomStore> | null>(null);
+export function ServerRoomsProvider({ children }: { children: ReactNode }) { const value = useRoomStore(); return <Context.Provider value={value}>{children}</Context.Provider>; }
 export function useServerRooms() { const value = useContext(Context); if (!value) throw new Error('ServerRoomsProvider is required'); return value; }

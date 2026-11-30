@@ -49,4 +49,6 @@ export const songs = metadata.map(song => ({
   cover: covers[song.coverFile as keyof typeof covers],
 }));
 export type Song = typeof songs[number];
-export const getSong = (id: string) => songs.find(song => song.id === id);
+const playlistSongs = new Map<string, Song>();
+export const registerPlaylistSong = (song: Song) => { playlistSongs.set(song.id, song); };
+export const getSong = (id: string) => playlistSongs.get(id) ?? songs.find(song => song.id === id);

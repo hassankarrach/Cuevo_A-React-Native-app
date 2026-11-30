@@ -1,47 +1,49 @@
 import { useAppColors, type AppColors } from '../../../theme/useAppColors';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { discoverRooms, roomGenres, type RoomSort } from '../../../state/roomDiscovery';
-import { rankedTracks } from '../../../state/roomQueue';
+import { discoverRooms, type RoomSort } from '../../../state/roomDiscovery';
 import { useServerRooms } from '../../../state/ServerRoomsContext';
-import { useMockRooms } from '../../../state/MockRoomsContext';
 import { fonts } from '../../../theme/fonts';
 import RoomListeners from './RoomListeners';
-import RoomCardBlur from './RoomCardBlur';
-import RoomVinyl, { type RoomGenre } from './RoomVinyl';
+import LiveIndicator from './LiveIndicator';
+import RoomMusicNotes from './RoomMusicNotes';
+import { roomPalettes, roomVisualGenre } from './roomPalette';
+import RoomVinyl from './RoomVinyl';
 
 
-const roomPreviews: { id: string; name: string; track: string; artist: string; listeners: number; genre: RoomGenre; gradient: string; blurColors: readonly [string, string, string] }[] = [
-  { id: 'kitchen-disco', name: 'Kitchen Disco', genre: 'disco', blurColors: ['#FFB86B', '#FF6A36', '#D83B25'], track: 'Levitating', artist: 'Dua Lipa', listeners: 12, gradient: 'linear-gradient(145deg, #FFB86B 0%, #FF6A36 45%, #D83B25 100%)' },
-  { id: 'late-nights', name: 'Late Nights', genre: 'rnb', blurColors: ['#C3C9F5', '#797FBD', '#3C466F'], track: 'Pink + White', artist: 'Frank Ocean', listeners: 8, gradient: 'linear-gradient(145deg, #C3C9F5 0%, #797FBD 45%, #3C466F 100%)' },
-  { id: 'on-repeat', name: 'On Repeat', genre: 'pop', blurColors: ['#FFE69A', '#E9AD47', '#B67530'], track: 'Golden', artist: 'Harry Styles', listeners: 24, gradient: 'linear-gradient(145deg, #FFE69A 0%, #E9AD47 45%, #B67530 100%)' },
-];
+function bottomGlow(genres: string[], dark: boolean) {
+  const palette = roomPalettes[roomVisualGenre(genres)];
+  return `linear-gradient(0deg, ${dark ? palette.light : '#FFF8EC'} 0%, ${palette.light} 5%, ${palette.label} 17%, rgba(${palette.glow},0.5) 36%, transparent 100%)`;
+}
+
+function cardTint(genres: string[], colors: AppColors) {
+  const palette = roomPalettes[roomVisualGenre(genres)];
+  return {
+    backgroundImage: `linear-gradient(170deg, ${colors.dark ? palette.dark : palette.light} 0%, ${colors.surface} 65%, ${colors.surface} 100%)`,
+    borderTopColor: colors.dark ? '#79717F' : '#FFFFFF',
+    borderLeftColor: '#FFFFFF',
+    borderRightColor: '#FFFFFF',
+    borderBottomColor: colors.dark ? palette.dark : palette.light,
+  };
+}
 
 export default function HomeRooms({ grid = false, query = '', genre = 'all', sort = 'default', roomIds }: { grid?: boolean; query?: string; genre?: string; sort?: RoomSort; roomIds?: string[] }) {
   const colors = useAppColors();
   const styles = makeStyles(colors);
-  const { rooms } = useMockRooms();
-  const { rooms: serverRooms } = useServerRooms();
-  // Home intentionally lists rooms of both visibility types.
-  const createdRooms = Object.entries(rooms).filter(([, room]) => room.name).map(([id, room]) => ({ id, name: room.name!, track: 'No songs yet', artist: 'Suggest the first song', listeners: room.participantIds.length, genre: 'pop' as RoomGenre, gradient: roomPreviews[0].gradient, blurColors: roomPreviews[0].blurColors }));
-  const localRooms = [...createdRooms, ...roomPreviews].map(room => {
-    const state = rooms[room.id].playback;
-    const track = state.tracks.find(track => track.id === state.currentId) ?? rankedTracks(state)[0];
-    return { ...room, genres: roomGenres(room.id, rooms[room.id].genre), track: track?.title ?? 'No songs yet', artist: track?.artist ?? 'Suggest the first song', listeners: rooms[room.id].participantIds.length, visibility: rooms[room.id].visibility, role: rooms[room.id].role, ended: state.ended, participantIds: rooms[room.id].participantIds, server: false, eligible: rooms[room.id].visibility !== 'private' || rooms[room.id].role !== 'visitor' };
-  });
+  const { rooms: serverRooms, loading, error, refresh } = useServerRooms();
   const remoteRooms = Object.values(serverRooms).filter(room => room.status === 'active' && room.permissions.canRead).map(room => ({
-    ...roomPreviews[0], id: room.id, name: room.name, genres: ['Music'], track: 'Music room', artist: room.viewerRole === 'host' ? 'Hosted by you' : `${room.visibility === 'private' ? 'Private' : 'Public'} room`, listeners: room.participantsCount,
-    visibility: room.visibility, role: room.viewerRole === 'member' ? 'participant' : room.viewerRole, ended: room.status === 'ended', participantIds: [] as string[], server: true, eligible: true,
+    id: room.id, name: room.name, genres: ['Music'], track: 'Music room', artist: room.viewerRole === 'host' ? 'Hosted by you' : `${room.visibility === 'private' ? 'Private' : 'Public'} room`, listeners: room.participantsCount,
+    visibility: room.visibility, role: room.viewerRole === 'member' ? 'participant' : room.viewerRole, ended: false, participantIds: [] as string[], server: true, eligible: true,
   }));
-  const sampleRooms = discoverRooms([...remoteRooms, ...localRooms], query, genre, sort);
+  const sampleRooms = discoverRooms(remoteRooms, roomIds ? '' : query, genre, sort);
   // AI results reuse this exact carousel, in the order returned by the search.
-  const displayedRooms = roomIds === undefined ? sampleRooms : roomIds.flatMap(id => {
+  const displayedRooms = roomIds === undefined ? sampleRooms : grid ? sampleRooms.filter(room => roomIds.includes(room.id)) : roomIds.flatMap(id => {
     const room = sampleRooms.find(room => room.id === id);
     return room && !room.ended && room.eligible ? [room] : [];
   });
-  if (roomIds !== undefined && !displayedRooms.length) return null;
+  if (!grid && roomIds !== undefined && !displayedRooms.length) return null;
   const Container = grid ? View : ScrollView;
   return (
     <View style={[grid ? styles.gridSection : styles.section, roomIds !== undefined && styles.results]}>
@@ -54,30 +56,27 @@ export default function HomeRooms({ grid = false, query = '', genre = 'all', sor
           <Text style={styles.viewAllLabel}>View all</Text>
         </Pressable>
       </View>}
-      {displayedRooms.length === 0 && <View style={styles.empty}><Text style={styles.emptyTitle}>No rooms found</Text><Text style={styles.emptyCopy}>Try another search or change your filters.</Text></View>}
+      {roomIds === undefined && loading && <Text style={styles.viewAllLabel}>Loading rooms…</Text>}
+      {roomIds === undefined && !!error && <Pressable accessibilityRole="button" onPress={() => { void refresh(); }}><Text accessibilityRole="alert" style={styles.viewAllLabel}>{error} Tap to retry.</Text></Pressable>}
+      {!loading && (roomIds !== undefined || !error) && displayedRooms.length === 0 && <View style={styles.empty}><Text style={styles.emptyTitle}>No rooms found</Text><Text style={styles.emptyCopy}>Try another search or change your filters.</Text></View>}
       <Container {...(grid ? { style: styles.grid } : { horizontal: true, showsHorizontalScrollIndicator: false, style: styles.carousel, contentContainerStyle: styles.cards })}>
         {displayedRooms.map((room) => (
-          <Pressable key={room.id} style={[styles.card, grid && styles.gridCard]} accessibilityRole="button"
+          <Pressable key={room.id} style={[styles.card, cardTint(room.genres, colors), grid && styles.gridCard]} accessibilityRole="button"
             onPress={() => { Keyboard.dismiss(); router.push({ pathname: '/room/[id]', params: { id: room.id } }); }}
             accessibilityLabel={`Room, ${room.ended ? 'Ended' : room.role === 'participant' ? 'Joined' : room.role === 'host' ? 'Host' : 'Visitor'}, ${room.name}, ${room.visibility === 'private' ? 'private' : 'public'}. ${room.server ? room.artist : `Playing ${room.track} by ${room.artist}`}. ${room.listeners} listening.`}>
-            <View style={[styles.banner, { backgroundImage: room.gradient }]}>
-              <View style={styles.glow} />
-              <View style={styles.roomTitleRow}>
-                <Text numberOfLines={2} style={styles.roomName}>{room.name}</Text>
-                {room.visibility === 'private' && <Ionicons name="lock-closed" size={14} color="#FFF8EC" accessible={false} />}
-              </View>
+            <View pointerEvents="none" accessible={false} style={styles.decorationClip}>
+              <Image accessible={false} source={require('../../../../assets/decorations/login-ribbon-gray.png')} resizeMode="contain" style={styles.ribbon} />
             </View>
-            <View style={styles.details}>
-              <RoomCardBlur colors={room.blurColors} />
-              <View style={styles.trackInfo}>
-                <RoomVinyl genre={room.genre} />
-                <View style={styles.trackText}>
-                  <Text numberOfLines={1} style={styles.track}>{room.track}</Text>
-                  <Text numberOfLines={1} style={styles.artist}>{room.artist}</Text>
-                </View>
-              </View>
-              <RoomListeners total={room.listeners} participantIds={room.participantIds} />
+            <View style={styles.roomTitleRow}>
+              <Text numberOfLines={1} style={styles.roomName}>{room.name}</Text>
+              {room.visibility === 'private' && <Ionicons name="lock-closed" size={12} color={colors.textSecondary} accessible={false} />}
             </View>
+            <Text numberOfLines={1} style={styles.track}>{room.track}</Text>
+            <Text numberOfLines={1} style={styles.artist}>{room.artist}</Text>
+            <View pointerEvents="none" accessible={false} style={styles.disc}><RoomVinyl genre={roomVisualGenre(room.genres)} size={132} /></View>
+            <RoomMusicNotes color={roomPalettes[roomVisualGenre(room.genres)].label} />
+            <View pointerEvents="none" style={[styles.participantGlow, { backgroundImage: bottomGlow(room.genres, colors.dark) }]} />
+            <View style={styles.listeners}><LiveIndicator /><RoomListeners showLive={false} total={room.listeners} participantIds={room.participantIds} /></View>
           </Pressable>
         ))}
       </Container>
@@ -101,14 +100,14 @@ const makeStyles = (colors: AppColors) => StyleSheet.create({
   viewAllLabel: { fontFamily: fonts.medium, fontSize: 13, color: colors.textSecondary },
   carousel: { marginHorizontal: -20 },
   cards: { gap: 12, paddingHorizontal: 20, paddingVertical: 4 },
-  card: { width: 164, height: 164, padding: 2, borderRadius: 26, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, boxShadow: '0px 3px 10px rgba(71, 43, 26, 0.035)' },
-  banner: { height: 57, borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden', backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
-  glow: { ...StyleSheet.absoluteFill, backgroundImage: 'radial-gradient(ellipse farthest-corner at 25% 0%, rgba(255,255,255,0.5) 0%, rgba(255,255,255,0) 75%)' },
-  details: { flex: 1, paddingHorizontal: 4, paddingTop: 7, paddingBottom: 3 },
-  roomTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 10 },
-  roomName: { flexShrink: 1, fontFamily: fonts.semibold, fontSize: 15, lineHeight: 20, color: '#FFF8EC', textAlign: 'center' },
-  trackInfo: { marginTop: -2, marginBottom: 10, flexDirection: 'row', alignItems: 'center', gap: 7 },
-  trackText: { flex: 1, minWidth: 0 },
-  track: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 19, color: colors.text },
-  artist: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18, color: colors.textSecondary },
+  card: { width: 164, height: 164, overflow: 'hidden', padding: 2, borderRadius: 26, backgroundColor: colors.surface, borderWidth: 1.3, borderColor: colors.border, boxShadow: colors.dark ? '0px 5px 14px rgba(0,0,0,0.16)' : '0px 5px 14px rgba(110,95,135,0.07)' },
+  ribbon: { position: 'absolute', width: 180, height: 161, right: -20, bottom: -30, opacity: 0.14 },
+  decorationClip: { ...StyleSheet.absoluteFill, overflow: 'hidden', borderRadius: 25 },
+  roomTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 12, marginTop: 2, marginBottom: 19 },
+  roomName: { flexShrink: 1, fontFamily: fonts.semibold, fontSize: 15, lineHeight: 20, color: colors.text, textAlign: 'center' },
+  track: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 17, color: colors.text, textAlign: 'center', paddingHorizontal: 10 },
+  artist: { fontFamily: fonts.regular, fontSize: 11, lineHeight: 16, color: colors.textSecondary, textAlign: 'center', paddingHorizontal: 10 },
+  participantGlow: { position: 'absolute', height: 25, left: -1.5, right: -1.5, bottom: -1.5, borderBottomLeftRadius: 25, borderBottomRightRadius: 25 },
+  listeners: { position: 'absolute', bottom: 8, left: 10, right: 10, alignItems: 'center' },
+  disc: { position: 'absolute', width: 136, height: 136, borderRadius: 68, padding: 2, backgroundColor: colors.surface, left: '50%', marginLeft: -68, bottom: -68 },
 });

@@ -1,28 +1,34 @@
 import { useAppColors, type AppColors } from '../../theme/useAppColors';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useServerRooms } from '../../state/ServerRoomsContext';
+import { usePlaylists } from '../../state/PlaylistsContext';
 import HomeSkeleton from './components/HomeSkeleton';
 import HomeHero from './components/HomeHero';
 import HomeRooms from './components/HomeRooms';
 import HomePlaylists from './components/HomePlaylists';
 
-// Temporary loading preview; replace the timer with real data readiness later.
-const HOME_LOADING_DELAY_MS = 2000;
-
 export default function HomeScreen() {
   const colors = useAppColors();
   const styles = makeStyles(colors);
   const insets = useSafeAreaInsets();
-  const [loading, setLoading] = useState(true);
-  useFocusEffect(useCallback(() => {
-    setLoading(true);
-    const timer = setTimeout(() => setLoading(false), HOME_LOADING_DELAY_MS);
+  const { loading: roomsLoading, refresh: refreshRooms } = useServerRooms();
+  const { loading: playlistsLoading, refresh: refreshPlaylists } = usePlaylists();
+  // Only an uncached first mount gets a minimum skeleton duration.
+  const [minimumElapsed, setMinimumElapsed] = useState(() => !roomsLoading && !playlistsLoading);
+  useEffect(() => {
+    if (minimumElapsed) return;
+    const timer = setTimeout(() => setMinimumElapsed(true), 2000);
     return () => clearTimeout(timer);
-  }, []));
+  }, [minimumElapsed]);
+  const loading = roomsLoading || playlistsLoading || !minimumElapsed;
+  useFocusEffect(useCallback(() => {
+    void refreshRooms(); void refreshPlaylists();
+  }, [refreshRooms, refreshPlaylists]));
   return (
     <SafeAreaView edges={['left', 'right']} style={styles.screen}>
       <StatusBar style={colors.dark ? 'light' : 'dark'} />

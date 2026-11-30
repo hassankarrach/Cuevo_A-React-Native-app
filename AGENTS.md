@@ -11,3 +11,5 @@
 - Reading backend code/contracts and running existing backend services, migrations, and tests for local integration are allowed. Do not modify backend files as part of setup.
 - Integrate teammate-authored backend changes through Git merges that preserve their history; resolve backend-file conflicts with the teammate rather than rewriting backend files locally.
 - Client implementation, client API calls, and project-level coordination documentation remain in scope. Follow `mobile/AGENTS.md` for mobile work.
+
+- During ordinary endpoint integration, AI support is on hold: do not modify assistant code or add AI capabilities. Follow `doc/FRONTEND_INTEGRATION.md`; preserve the existing UI design while wiring real functionality.

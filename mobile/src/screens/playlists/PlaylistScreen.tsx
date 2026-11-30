@@ -2,9 +2,9 @@ import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useAppColors } from '../../theme/useAppColors';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { BlurTargetView } from 'expo-blur';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useRef, useState, type ComponentRef } from 'react';
 import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { canEditPlaylistSongs, playlistEditPolicy } from '../../data/mockPlaylists';
@@ -14,9 +14,7 @@ import TabBarBackdrop from '../../components/navigation/TabBarBackdrop';
 import { getMockAccount } from '../../data/mockAccounts';
 import { getSong, type Song } from '../../data/songs';
 import { useLocalProfile } from '../../state/ProfileContext';
-import { useAuth } from '../../state/AuthContext';
 import { usePlaylists } from '../../state/PlaylistsContext';
-import { getCachedPlaylist, savePlaylist } from '../../storage/playlistCache';
 import { showToast } from '../../utils/toast';
 import { colors } from '../../theme/colors';
 import { fonts } from '../../theme/fonts';
@@ -26,54 +24,48 @@ import PlaylistHeader from './components/PlaylistHeader';
 
 export default function PlaylistScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  return <PlaylistContent key={id} id={id} />;
+  const [attempt, setAttempt] = useState(0);
+  return <PlaylistContent key={`${id}-${attempt}`} id={id} onRetry={() => setAttempt(value => value + 1)} />;
 }
-function PlaylistContent({ id }: { id: string }) {
-  const { account } = useAuth();
+function PlaylistContent({ id, onRetry }: { id: string; onRetry: () => void }) {
   const styles = useThemedStyles(baseStyles);
   const colors = useAppColors();
 
   const insets = useSafeAreaInsets();
   const blurTarget = useRef<ComponentRef<typeof View> | null>(null);
-  const { playlists, restorePlaylist, editPlaylist, addSong, removeSong, moveSong } = usePlaylists();
+  const { playlists, loadPlaylist, editPlaylist, addSong, removeSong, moveSong, deletePlaylist, names } = usePlaylists();
   const { profile } = useLocalProfile();
   const [inviteOpen, setInviteOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [cacheStatus, setCacheStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const playlist = playlists.find(item => item.id === id);
-  useEffect(() => {
-    if (!account) return;
-    let cancelled = false;
-    getCachedPlaylist(account.id, id).then(saved => {
-      if (cancelled) return;
-      if (saved) restorePlaylist(saved.playlist);
-      setCacheStatus('ready');
-    }).catch(() => {
-      if (!cancelled) setCacheStatus('error');
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    setCacheStatus('loading');
+    void loadPlaylist(id).then(() => { if (active) setCacheStatus('ready'); }).catch(cause => {
+      if (active) { setCacheStatus('error'); showToast('error', 'Could not load playlist', cause instanceof Error ? cause.message : 'Please try again.'); }
     });
-    return () => { cancelled = true; };
-  }, [id, restorePlaylist, account]);
-
-  useEffect(() => {
-    if (cacheStatus !== 'ready' || !playlist || !account) return;
-    savePlaylist(account.id, playlist).catch(() => {
-      showToast('error', 'Couldn’t save playlist on this device', 'Please try opening it again.');
-    });
-  }, [playlist, cacheStatus, account]);
-
+    return () => { active = false; };
+  }, [id, loadPlaylist]));
+  async function change(operation: () => Promise<void>, message: string) {
+    try { await operation(); showToast('success', message); }
+    catch (cause) { showToast('error', 'Could not update playlist', cause instanceof Error ? cause.message : 'Refresh and try again.'); }
+  }
   const goBack = () => router.canGoBack() ? router.back() : router.replace('/playlists');
-  if (cacheStatus !== 'ready' || !playlist) return <SafeAreaView style={styles.screen}><Pressable onPress={goBack} style={styles.back} accessibilityRole="button" accessibilityLabel="Back"><Ionicons name="arrow-back" size={24} color={colors.text} /></Pressable><Text style={styles.sectionTitle}>{cacheStatus === 'loading' ? 'Loading playlist…' : cacheStatus === 'error' ? 'Couldn’t load saved playlist. Go back and try again.' : 'Playlist unavailable'}</Text></SafeAreaView>;
+  if (cacheStatus !== 'ready' || !playlist) return <SafeAreaView style={styles.screen}><Pressable onPress={goBack} style={styles.back} accessibilityRole="button" accessibilityLabel="Back"><Ionicons name="arrow-back" size={24} color={colors.text} /></Pressable><Text style={styles.sectionTitle}>{cacheStatus === 'loading' ? 'Loading playlist…' : cacheStatus === 'error' ? 'Couldn’t load playlist.' : 'Playlist unavailable'}</Text>{cacheStatus === 'error' && <Pressable accessibilityRole="button" accessibilityLabel="Retry loading playlist" style={styles.action} onPress={onRetry}><Ionicons name="refresh" size={20} color={colors.primary} /><Text style={styles.actionLabel}>Try again</Text></Pressable>}</SafeAreaView>;
   const tracks = playlist.songIds.map(getSong).filter((song): song is Song => !!song);
-  const creator = playlist.creatorId === 'self' ? profile.displayName : getMockAccount(playlist.creatorId)?.displayName ?? 'Creator';
+  const unavailableTracks = playlist.songIds.length - tracks.length;
+  const creator = playlist.creatorId === 'self' ? profile.displayName : playlist.ownerName ?? getMockAccount(playlist.creatorId)?.displayName ?? 'Creator';
   const canEdit = canEditPlaylistSongs(playlist);
-  const isOwner = playlist.creatorId === 'self';
+  const isOwner = playlist.permissions?.canManage ?? playlist.creatorId === 'self';
   const policy = playlistEditPolicy(playlist);
-  function showSongActions(song: Song, index: number) {
+  function showSongActions(song: Song) {
+    const index = playlist!.songIds.indexOf(song.id);
     Alert.alert(song.title, 'Edit playlist', [
-      ...(index > 0 ? [{ text: 'Move up', onPress: () => moveSong(id, song.id, -1) }] : []),
-      ...(index < tracks.length - 1 ? [{ text: 'Move down', onPress: () => moveSong(id, song.id, 1) }] : []),
-      { text: 'Remove from playlist', style: 'destructive', onPress: () => { removeSong(id, song.id); showToast('info', 'Song removed from playlist', song.title); } },
+      ...(index > 0 ? [{ text: 'Move up', onPress: () => void change(() => moveSong(id, song.id, -1), 'Song moved') }] : []),
+      ...(index < playlist!.songIds.length - 1 ? [{ text: 'Move down', onPress: () => void change(() => moveSong(id, song.id, 1), 'Song moved') }] : []),
+      { text: 'Remove from playlist', style: 'destructive', onPress: () => void change(() => removeSong(id, song.id), 'Song removed from playlist') },
       { text: 'Cancel', style: 'cancel' },
     ]);
   }
@@ -85,22 +77,24 @@ function PlaylistContent({ id }: { id: string }) {
         <Text style={styles.description}>{playlist.description}</Text>
         <View style={styles.sectionHeading}>
           <Text accessibilityRole="header" style={styles.sectionTitle}>Collaborators</Text>
-          {canEdit && <Pressable onPress={() => setInviteOpen(true)} accessibilityRole="button" accessibilityLabel="Invite collaborators" style={styles.action}><Ionicons name="add" size={18} color={colors.primary} /><Text style={styles.actionLabel}>Invite</Text></Pressable>}
+          {isOwner && <Pressable onPress={() => setInviteOpen(true)} accessibilityRole="button" accessibilityLabel="Invite collaborators" style={styles.action}><Ionicons name="add" size={18} color={colors.primary} /><Text style={styles.actionLabel}>Invite</Text></Pressable>}
         </View>
-        <View style={styles.participants}><RoomParticipants participantIds={[...new Set([playlist.creatorId, ...playlist.collaboratorIds])]} hostId={playlist.creatorId} hostLabel="playlist owner" /></View>
-        <Text style={styles.permission}>{policy === 'owner' ? 'Only the creator can edit songs' : policy === 'collaborators' ? 'Invited collaborators can edit songs' : 'Everyone can edit songs'}</Text>
+        <View style={styles.participants}><RoomParticipants participantIds={[...new Set([playlist.creatorId, ...playlist.collaboratorIds])]} hostId={playlist.creatorId} hostLabel="playlist owner" people={{ ...names, self: profile.displayName }} /></View>
+        <Text style={styles.permission}>{policy === 'owner' ? 'Only the creator can edit songs' : policy === 'collaborators' ? 'Invited collaborators can edit songs' : 'Everyone with access can edit songs'}</Text>
         <View style={[styles.sectionHeading, styles.songsHeading]}>
           <Text accessibilityRole="header" style={styles.sectionTitle}>Songs</Text>
           {canEdit && <Pressable onPress={() => setAddOpen(true)} accessibilityRole="button" style={styles.action}><Ionicons name="add" size={18} color={colors.primary} /><Text style={styles.actionLabel}>Add songs</Text></Pressable>}
         </View>
-        {tracks.map((song, index) => <View key={song.id} style={styles.songRow}>
+        {!!unavailableTracks && <Text style={styles.artist}>{unavailableTracks} songs are temporarily unavailable.</Text>}
+        {tracks.map(song => <View key={song.id} style={styles.songRow}>
           <Pressable style={styles.songCard} accessibilityRole="button" accessibilityLabel={`Open ${song.title} by ${song.artist}`} onPress={() => router.push({ pathname: '/song/[id]', params: { id: song.id } })}>
             <Image source={song.cover} style={styles.songCover} accessible={false} />
             <View style={styles.songCopy}><Text numberOfLines={1} style={styles.songTitle}>{song.title}</Text><Text numberOfLines={1} style={styles.artist}>{song.artist}</Text><Text style={styles.duration}>{song.duration}</Text></View>
           </Pressable>
-          {canEdit && <Pressable onPress={() => showSongActions(song, index)} accessibilityRole="button" accessibilityLabel={`Options for ${song.title}`} style={styles.more}><Ionicons name="ellipsis-horizontal" size={21} color={colors.textSecondary} /></Pressable>}
+          {canEdit && <Pressable onPress={() => showSongActions(song)} accessibilityRole="button" accessibilityLabel={`Options for ${song.title}`} style={styles.more}><Ionicons name="ellipsis-horizontal" size={21} color={colors.textSecondary} /></Pressable>}
         </View>)}
-        {tracks.length === 0 && <View style={styles.empty}><Ionicons name="albums" size={36} color={colors.primary} /><Text style={styles.songTitle}>Make room for your favorites.</Text><Text style={styles.artist}>Add a song to start this playlist.</Text></View>}
+        {isOwner && <Pressable accessibilityRole="button" accessibilityLabel="Delete playlist" style={styles.action} onPress={() => Alert.alert('Delete playlist?', 'This permanently deletes the playlist. Songs remain in the catalog.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => { void deletePlaylist(id).then(goBack).catch(cause => showToast('error', 'Could not delete playlist', cause instanceof Error ? cause.message : 'Please try again.')); } }])}><Text style={styles.actionLabel}>Delete playlist</Text></Pressable>}
+        {playlist.songIds.length === 0 && <View style={styles.empty}><Ionicons name="albums" size={36} color={colors.primary} /><Text style={styles.songTitle}>Make room for your favorites.</Text><Text style={styles.artist}>Add a song to start this playlist.</Text></View>}
       </ScrollView>
     </BlurTargetView>
     <View style={[styles.topBar, { top: insets.top }]}>
@@ -109,12 +103,12 @@ function PlaylistContent({ id }: { id: string }) {
       {isOwner && <Pressable onPress={() => setEditOpen(true)} accessibilityRole="button" accessibilityLabel="Edit playlist" style={styles.editButton}><Ionicons name="create" size={20} color={colors.primary} /><Text style={styles.actionLabel}>Edit</Text></Pressable>}
     </View>
     <TabBarBackdrop height={Math.max(insets.bottom, 16) + 35} blurTarget={blurTarget} />
-    {editOpen && isOwner && <EditPlaylistModal playlist={playlist} onClose={() => setEditOpen(false)} onSave={details => {
-      editPlaylist(id, details);
+    {editOpen && isOwner && <EditPlaylistModal playlist={playlist} onClose={() => setEditOpen(false)} onSave={async details => {
+      await editPlaylist(id, details);
       setEditOpen(false);
       setTimeout(() => showToast('success', 'Playlist updated', details.name), 500);
     }} />}
-    <InvitePeopleModal visible={inviteOpen} onClose={() => setInviteOpen(false)} memberIds={playlist.collaboratorIds} title="Invite collaborators" />
+    <InvitePeopleModal playlistId={id} visible={inviteOpen} onClose={() => setInviteOpen(false)} memberIds={playlist.collaboratorIds} title="Invite collaborators" />
     <AddSongsModal visible={addOpen} onClose={() => setAddOpen(false)} songIds={playlist.songIds} onAdd={songId => addSong(id, songId)} />
   </SafeAreaView>;
 }

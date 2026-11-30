@@ -1,66 +1,67 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { parseServerRoom, type ServerRoom } from '../../api/serverRooms';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useRef, useState } from 'react';
+import { Alert, AppState } from 'react-native';
+import type { RoomDetail } from '../../api/roomLifecycle';
 import { useAuth } from '../../state/AuthContext';
 import { useServerRooms } from '../../state/ServerRoomsContext';
-import { useAppColors, type AppColors } from '../../theme/useAppColors';
-import { fonts } from '../../theme/fonts';
+import { useLocalProfile } from '../../state/ProfileContext';
+import { showToast } from '../../utils/toast';
+import InvitePeopleModal from '../../components/InvitePeopleModal';
+import RoomPage from './RoomPage';
+import EditRoomModal from './components/EditRoomModal';
+import RoomCodeModal from './components/RoomCodeModal';
+import type { Playback } from '../../state/roomQueue';
 
-/** Server rooms always reauthorize on open; no simulated queue or local mutations. */
 export default function ServerRoomScreen({ id }: { id: string }) {
-  const [version, setVersion] = useState(0);
-  return <ServerRoomContent key={`${id}-${version}`} id={id} onRefresh={() => setVersion(value => value + 1)} />;
-}
-function ServerRoomContent({ id, onRefresh }: { id: string; onRefresh: () => void }) {
-  const colors = useAppColors(), styles = makeStyles(colors);
-  const { account, requestForAccount } = useAuth();
-  const { observe, forget } = useServerRooms();
-  const [room, setRoom] = useState<ServerRoom | null>(null);
-  const [host, setHost] = useState('');
-  const [error, setError] = useState('');
+  const { account } = useAuth(), { profile } = useLocalProfile();
+  const { request, loadRoom, join, leave, end, update, busy } = useServerRooms();
+  const [room, setRoom] = useState<RoomDetail | null>(null), [people, setPeople] = useState<Record<string, string>>({}), [error, setError] = useState('');
+  const [inviteOpen, setInviteOpen] = useState(false), [editingRoom, setEditingRoom] = useState<RoomDetail | null>(null), [codeOpen, setCodeOpen] = useState(false);
+  const active = useRef(false), sequence = useRef(0);
+  const reload = useCallback(async () => {
+    const started = ++sequence.current;
+    try {
+      const data = await loadRoom(id);
+      if (!active.current || sequence.current !== started) return;
+      setRoom(data); setError('');
+      const ids = [...new Set([data.hostAccountId, ...data.participants.map(person => person.accountId)])];
+      const resolved = await Promise.all(ids.map(async participantId => {
+        if (participantId === account?.id) return [participantId, profile.displayName || 'You'] as const;
+        try { const result = await request(`/api/v1/profiles/${participantId}`) as { displayName?: string }; return [participantId, typeof result.displayName === 'string' ? result.displayName : 'Listener'] as const; }
+        catch { return [participantId, 'Listener'] as const; }
+      }));
+      if (active.current && sequence.current === started) setPeople(Object.fromEntries(resolved));
+    } catch (cause) {
+      if (active.current && sequence.current === started) { setRoom(null); setError(cause instanceof Error ? cause.message : 'Could not load room.'); }
+      throw cause;
+    }
+  }, [id, loadRoom, request, account?.id, profile.displayName]);
   useFocusEffect(useCallback(() => {
-    let active = true;
-    if (!account || typeof requestForAccount !== 'function') return;
-    setRoom(null); setError(''); setHost('');
-    void requestForAccount(account.id, `/api/v1/rooms/${id}`).then(async result => {
-      if (!active) return;
-      const data = parseServerRoom(result);
-      if (data.id !== id) throw new Error('The room is unavailable.');
-      observe(data); setRoom(data);
-      if (data.hostAccountId === account.id) setHost('You');
-      else {
-        try { const profile = await requestForAccount(account.id, `/api/v1/profiles/${data.hostAccountId}`) as { displayName?: string }; if (active && typeof profile.displayName === 'string') setHost(profile.displayName); } catch { /* The room remains readable if host profile lookup fails. */ }
-      }
-    }).catch(cause => { if (active) { forget(id); setError(cause instanceof Error ? cause.message : 'The room is unavailable.'); } });
-    return () => { active = false; };
-  }, [id, account, requestForAccount, observe, forget]));
-  return <SafeAreaView style={styles.screen}>
-    <View style={styles.header}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.icon} onPress={() => router.canGoBack() ? router.back() : router.replace('/rooms')}><Ionicons name="arrow-back" size={24} color={colors.text} /></Pressable>
-      <Text style={styles.heading}>Room</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="Refresh room" style={styles.icon} onPress={onRefresh}><Ionicons name="refresh" size={23} color={colors.text} /></Pressable>
-    </View>
-    <ScrollView contentContainerStyle={styles.content}>
-      {!!error && <Text accessibilityRole="alert" style={styles.body}>{error}</Text>}
-      {!room && !error && <Text style={styles.body}>Loading room…</Text>}
-      {room && <>
-        <View style={styles.banner}><Text accessibilityRole="header" style={styles.title}>{room.name}</Text><View style={styles.metaRow}><Ionicons name={room.visibility === 'private' ? 'lock-closed' : 'globe'} size={18} color="#FFFFFF" /><Text style={styles.meta}>{room.visibility === 'private' ? 'Private' : 'Public'} · {room.status === 'ended' ? 'Ended' : 'Active'}</Text></View></View>
-        {!!room.description && <Text style={styles.body}>{room.description}</Text>}
-        {!!host && <Text style={styles.body}>Hosted by {host}</Text>}
-        <View style={styles.summary}><Ionicons name="people" size={22} color={colors.primary} /><Text style={styles.body}>{room.participantsCount} {room.participantsCount === 1 ? 'participant' : 'participants'}</Text></View>
-        <Text style={styles.body}>{room.viewerRole === 'host' ? 'You are the host.' : room.viewerRole === 'member' ? 'You have joined this room.' : 'You are viewing this room.'}</Text>
-      </>}
-    </ScrollView>
-  </SafeAreaView>;
+    active.current = true;
+    void reload().catch(() => undefined);
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') void reload().catch(() => undefined); });
+    return () => { active.current = false; sequence.current++; subscription.remove(); };
+  }, [reload]));
+  async function change(operation: () => Promise<unknown>, message: string) {
+    try { await operation(); await reload(); if (active.current) showToast('success', message); }
+    catch (cause) { await reload().catch(() => undefined); if (active.current) showToast('error', 'Could not update room', cause instanceof Error ? cause.message : 'Refresh and review before trying again.'); }
+  }
+  const playback: Playback = { tracks: [], currentId: null, isPlaying: false, elapsed: 0, ended: room?.status === 'ended', nextOrder: 0 };
+  const available = room?.status === 'active' && !busy;
+  return <RoomPage
+    room={{ name: room?.name ?? 'Room', host: room?.hostAccountId === account?.id ? 'You' : people[room?.hostAccountId ?? ''] ?? 'Host', genres: '', participants: room?.participantsCount ?? 0, visibility: room?.visibility }}
+    playback={playback} role={room?.viewerRole === 'member' ? 'participant' : room?.viewerRole ?? 'visitor'}
+    participantIds={room?.participants.map(person => person.accountId) ?? []} hostId={room?.hostAccountId} people={people} activity={[]}
+    notice={error || (!room ? 'Loading room…' : undefined)} onRetry={error ? () => { void reload().catch(() => undefined); } : undefined}
+    onJoin={available && room.permissions.canJoin ? () => { void change(() => join(id, room.revision), 'Joined room'); } : undefined}
+    onLeave={available && room.permissions.canLeave ? () => Alert.alert('Leave room?', 'You will leave the participant list.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Leave', onPress: () => { void change(() => leave(id, room.revision), 'Left room'); } }]) : undefined}
+    onEnd={available && room.permissions.canManage ? () => Alert.alert('End this room?', 'Joining and further changes will close. The room remains available to authorized viewers.', [{ text: 'Cancel', style: 'cancel' }, { text: 'End room', style: 'destructive', onPress: () => { void change(() => end(id, room.revision), 'Room ended'); } }]) : undefined}
+    onInvite={available && room.permissions.canInvite ? () => setInviteOpen(true) : undefined}
+    onEdit={available && room.permissions.canManage ? () => setEditingRoom(room) : undefined}
+    onCode={available && room.permissions.canManage ? () => setCodeOpen(true) : undefined}
+  >
+    {room && editingRoom && <EditRoomModal room={editingRoom} onClose={() => setEditingRoom(null)} onSave={async details => { try { await update(id, details, editingRoom.revision); } catch (cause) { await reload().catch(() => undefined); throw cause; } setEditingRoom(null); await reload(); }} />}
+    {room && inviteOpen && <InvitePeopleModal roomId={id} visible onClose={() => { setInviteOpen(false); void reload().catch(() => undefined); }} memberIds={room.participants.map(person => person.accountId)} title="Invite people" />}
+    {room && codeOpen && <RoomCodeModal id={id} isPrivate={room.visibility === 'private'} onClose={() => setCodeOpen(false)} onChanged={reload} />}
+  </RoomPage>;
 }
-const makeStyles = (colors: AppColors) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.canvas }, header: { paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  icon: { width: 44, height: 44, borderWidth: 1, borderColor: colors.border, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  heading: { fontFamily: fonts.semibold, fontSize: 17, color: colors.text }, content: { padding: 24, gap: 20 },
-  banner: { padding: 24, borderRadius: 26, backgroundColor: colors.primary, backgroundImage: 'linear-gradient(145deg, #FF8658 0%, #FF4D24 80%)', gap: 14 },
-  title: { fontFamily: fonts.semibold, fontSize: 27, color: '#FFFFFF' }, metaRow: { flexDirection: 'row', gap: 7, alignItems: 'center' }, meta: { fontFamily: fonts.medium, fontSize: 13, color: '#FFFFFF' },
-  body: { fontFamily: fonts.regular, fontSize: 15, lineHeight: 23, color: colors.text }, summary: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-});

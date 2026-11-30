@@ -1,7 +1,8 @@
 import { Redirect, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import LottieView from 'lottie-react-native';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState, type ComponentRef } from 'react';
+import { BlurTargetView } from 'expo-blur';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -25,6 +26,7 @@ import WelcomeCharacters from './components/WelcomeCharacters';
 
 export default function WelcomeScreen() {
   const { account } = useAuth();
+  const swipeBlurTarget = useRef<ComponentRef<typeof View> | null>(null);
   const insets = useSafeAreaInsets();
   const [authMode, setAuthMode] = useState<'login' | 'signup' | 'verify' | 'profile' | 'forgot' | 'reset' | 'notifications' | null>(account && !account.profileCompleted ? 'profile' : null);
   const [registration, setRegistration] = useState<RegistrationChallenge | null>(null);
@@ -46,7 +48,7 @@ export default function WelcomeScreen() {
 
   return (
     <View style={styles.container}>
-      <WelcomeBackground />
+      <BlurTargetView ref={swipeBlurTarget} pointerEvents="none" style={StyleSheet.absoluteFill}><WelcomeBackground /></BlurTargetView>
       <SafeAreaView style={styles.container} accessibilityElementsHidden={authMode !== null} importantForAccessibility={authMode !== null ? 'no-hide-descendants' : 'auto'}>
         <StatusBar style="dark" />
         <View style={styles.brandSpace} />
@@ -65,7 +67,7 @@ export default function WelcomeScreen() {
           />
         </View>
         <View style={styles.actions}>
-          <WelcomePrimaryButton onPress={() => setAuthMode(account ? 'profile' : registration ? 'verify' : 'signup')} />
+          <WelcomePrimaryButton blurTarget={swipeBlurTarget} onPress={() => setAuthMode(account ? 'profile' : registration ? 'verify' : 'signup')} />
           <WelcomeLogin onLoginPress={() => setAuthMode('login')} />
         </View>
       </SafeAreaView>

@@ -13,8 +13,8 @@ import RoomHeaderBackground from './RoomHeaderBackground';
 export type RoomHeaderDetails = { name: string; host: string; genres: string; participants: number; visibility?: 'public' | 'private' };
 const time = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
-type Props = { room: RoomHeaderDetails; playback: Playback; isHost: boolean; onToggle: () => void; onNext: () => void; onSeek: (seconds: number) => void };
-export default function RoomHeaderCard({ room, playback, isHost, onToggle, onNext, onSeek }: Props) {
+type Props = { room: RoomHeaderDetails; playback: Playback; isHost: boolean; controlsEnabled?: boolean; onToggle: () => void; onNext: () => void; onSeek: (seconds: number) => void };
+export default function RoomHeaderCard({ room, playback, isHost, controlsEnabled = true, onToggle, onNext, onSeek }: Props) {
   const styles = useThemedStyles(baseStyles);
   const colors = useAppColors();
 
@@ -25,12 +25,12 @@ export default function RoomHeaderCard({ room, playback, isHost, onToggle, onNex
   const duration = playbackDuration(track?.duration);
   const elapsed = playback.currentId ? Math.min(playback.elapsed, duration) : 0;
   const progress = duration ? elapsed / duration : 0;
-  const canControl = isHost && !playback.ended;
+  const canControl = controlsEnabled && isHost && !playback.ended;
   const canSeek = canControl && !!playback.currentId && duration > 0;
   const status = playback.ended ? 'Room ended' : !track ? 'Queue is empty' : !playback.currentId ? 'Ready to play' : playback.isPlaying ? 'Now playing' : 'Paused';
   return <View style={styles.card}>
     <RoomHeaderBackground />
-    <Text numberOfLines={1} style={styles.roomMeta}>Hosted by {room.host} · {room.genres}</Text>
+    <Text numberOfLines={1} style={styles.roomMeta}>Hosted by {room.host}{room.genres ? ` · ${room.genres}` : ''}</Text>
     <View style={styles.nowPlaying}>
       <Pressable style={styles.songInfo} disabled={!songId} accessibilityRole="button" accessibilityLabel={track ? `Open ${track.title} by ${track.artist}` : 'No song queued'} onPress={() => { if (songId) router.push({ pathname: '/song/[id]', params: { id: songId } }); }}>
         <Text style={styles.status}>{status}</Text>

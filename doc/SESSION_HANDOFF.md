@@ -1,4 +1,38 @@
-# Session handoff — 2026-11-27
+# Session handoff — 2026-11-30
+
+## Resume here
+
+Workspace: `/Users/zero/Desktop/MusicRoom`, branch `main`. Read root/mobile `AGENTS.md`, then [FRONTEND_INTEGRATION.md](FRONTEND_INTEGRATION.md) for the detailed implementation/contract record. This checkpoint supersedes the historical handoffs below.
+
+The user requested saving documentation, committing/pushing the current frontend progress, and shutting down the simulator and API. Shutdown is scheduled after the push: the existing iPhone 17 simulator/app, the local API process and this project’s PostgreSQL/Mailpit containers; data volumes are retained. Metro is outside the requested backend shutdown. Do not reset devices or databases on resume. Check which services remain running before starting them.
+
+### Current implementation
+
+- Existing authentication/session, registration/verification, recovery/change-password, Google and onboarding integrations remain in place.
+- Playlists REST: real list/search/detail, create/edit/delete, entry add/remove/reorder, catalog-backed song picker and supported invitation operations. Stable entry IDs, server revisions/permissions and account-pinned requests are preserved. Private invitation responses and historical outgoing invitation management still need teammate contracts.
+- Rooms REST: real discovery/search/detail/roster, create/edit/join/leave/end, invitations and code management/redemption. The original room layout is reused. No simulated queue/playback mutations are attached to server rooms.
+- Profiles/friendships: server profile/photo/preferences/privacy saves, authorized other profiles/avatars, friend-request send/accept/decline/cancel/remove and paginated lists. Settings links to `/friends`; room/playlist participants open real profiles. Privacy uses the backend's one shared visibility setting.
+- Next endpoint slice: durable in-app notifications (listing, pagination, read state and actual response actions). Global people search is limited to authorized friends/request summaries because general profile search is absent. Remaining catalog/global-search wiring and room/playlist realtime subscriptions are still pending.
+- Backend source is teammate-owned and unchanged. AI integration remains on hold. Do not add backend workarounds; retain drafted requests in FRONTEND_INTEGRATION.md. Queue/voting/playback, genre metadata and general profile discovery need backend contracts/features; historical outgoing invitation lists are also absent.
+
+### UI checkpoint
+
+- Home uses real room/playlist loading, with a minimum two-second skeleton only for an initially uncached mount. Cached returns do not add the delay.
+- Home room cards use genre palettes, cropped vinyls, participant indicators and musical-note particles respecting Reduce Motion; server rooms use neutral metadata when genre is absent.
+- Welcome Get started is now a rounded glass swipe control, circular orange handle, 3px inset and “Swipe to get started” label. Screen-reader activation is supported; short/cancelled swipes reset. It opens the existing setup flow. Login-form submission was not changed to a swipe.
+- Plus uses soft warm-white/peach/coral/orange gradient fields, primary-orange “More together.” text, no “Everything in Free…” line, and lower feature cards. The curved cream footer and purchase preview remain.
+- Plus illustration: the current transparent `cuevo-plus-reaching.png` has open arms and an orange left-to-right sweep. The original is retained as `cuevo-plus-reaching-original.png`; generation prompts are saved alongside it. **Artwork remains provisional:** the user rejected earlier anatomy/shadows and requested the exact original shadow. The latest generated revision improves them but does not preserve the shadow pixel-for-pixel; do not describe that requirement as solved or the art as finally approved.
+
+### Validation / work still to verify
+
+Typecheck, lint and whitespace checks pass for this checkpoint. Playlist completion previously passed all 91 client tests; those results predate room/profile integration. The user explicitly deferred further regression execution and live acceptance to the end. Do not represent the current full integration as end-to-end verified. A live playlist mutation attempt stopped at rejected documented demo credentials, without creating/mutating a playlist. Do not reset credentials or reseed accounts to bypass this.
+
+Final acceptance should cover two accounts across playlists, rooms, profiles/privacy/avatars and friendships, account switching, conflicts/uncertain writes, failed/partial profile saves, invitations and codes. Add notifications/realtime cases when those slices are implemented. No real payment processing is implemented.
+
+---
+
+## Historical handoff — 2026-11-27 (superseded)
+
 
 ## Resume here
 

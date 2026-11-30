@@ -2,6 +2,7 @@ import { songs } from './songs';
 
 export type Playlist = {
   id: string; name: string; description: string; creatorId: string; collaboratorIds: string[];
+  permissions?: { canRead: boolean; canEdit: boolean; canManage: boolean }; ownerName?: string;
   private: boolean; editPolicy?: 'owner' | 'collaborators' | 'everyone'; songIds: string[];
 };
 // Home intentionally lists both public and private playlists; locks identify private items.
@@ -20,6 +21,7 @@ export function playlistEditPolicy(playlist: Playlist) {
   return playlist.editPolicy ?? (playlist.private ? 'collaborators' : 'everyone');
 }
 export function canEditPlaylistSongs(playlist: Playlist) {
+  if (playlist.permissions) return playlist.permissions.canEdit;
   if (playlist.creatorId === 'self') return true;
   const policy = playlistEditPolicy(playlist);
   return policy === 'everyone' && !playlist.private || policy === 'collaborators' && playlist.collaboratorIds.includes('self');

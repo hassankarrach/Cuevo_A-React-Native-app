@@ -8,7 +8,7 @@ import { useLocalProfile } from '../../../state/ProfileContext';
 import { colors } from '../../../theme/colors';
 import { fonts } from '../../../theme/fonts';
 
-export default function RoomParticipants({ participantIds, hostId, hostLabel = 'room host and admin' }: { participantIds: string[]; hostId?: string; hostLabel?: string }) {
+export default function RoomParticipants({ participantIds, hostId, hostLabel = 'room host and admin', people }: { participantIds: string[]; hostId?: string; hostLabel?: string; people?: Record<string, string> }) {
   const styles = useThemedStyles(baseStyles);
 
   const { profile } = useLocalProfile();
@@ -16,7 +16,7 @@ export default function RoomParticipants({ participantIds, hostId, hostLabel = '
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.scroll}
       contentContainerStyle={styles.row} accessibilityLabel="Participants">
       {participantIds.map(id => {
-        const account = getMockAccount(id);
+        const account = people ? (people[id] ? { displayName: people[id], avatarColor: '#FFF0E8', avatarUri: null } : null) : getMockAccount(id);
         if (!account) return null;
         const participant = id === 'self' ? profile : account;
         const isHost = id === hostId;
