@@ -1,13 +1,13 @@
 # Room lifecycle and access contract
 
 The authenticated `/api/v1/rooms` API implements the room/event lifecycle for
-Music Track Vote. It does not implement queue voting or playback. Visibility
+Music Track Vote. Queue suggestions and voting are implemented separately in
+the [voting contract](./voting.md); host playback remains F10. Visibility
 (`public`/`private`) and vote eligibility (`everyone`/`invitees`) are distinct
 server fields; public/everyone is the default. `invitees` voting is represented
-for F09 but cannot currently be selected because no room-policy license
-entitlement has been implemented. Location/time eligibility is deferred until
-D-06 and client evidence limitations are approved. Profile city text and BLE
-proximity are not GPS evidence.
+but cannot currently be selected because no room-policy license entitlement
+has been implemented. Location/time eligibility remains deferred under D-06.
+Profile city text and BLE proximity are not GPS evidence.
 
 All routes require an F02 bearer access token. IDs are opaque UUIDs. A host is
 derived from the authenticated account and cannot be supplied in a request.
@@ -144,7 +144,7 @@ migration. See [development demo data](./development-demo.md).
 
 ## Not included
 
-This feature does not implement F09 track suggestions/votes, queue ranking,
-host playback controls, mobile API wiring, location/time eligibility, trusted
-GPS evidence, BLE room lookup, or OS push delivery. These remain separate
-features/decisions.
+This room-lifecycle contract does not implement host playback controls, mobile
+API wiring, location/time eligibility, trusted GPS evidence, BLE room lookup,
+or OS push delivery. Queue suggestions and votes are specified in
+[voting.md](./voting.md); actual playback remains F10.

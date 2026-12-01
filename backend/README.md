@@ -107,8 +107,13 @@ durable PostgreSQL storage, validated JPEG/PNG/WebP bytes, a 2 MiB cap, and
 profile-privacy-gated reads. Room lifecycle, public/private discovery,
 membership, host-managed invitations, protected six-character join codes and
 revisioned WebSocket invalidations are implemented in the
-[room contract](docs/rooms.md); vote eligibility remains separate from
-visibility, with licensed/location-time policies not yet enabled.
+[room contract](docs/rooms.md). The Music Track Vote queue supports atomic
+suggestions, set/withdraw votes, server-ranked snapshots and committed queue
+invalidations; score/order, operation IDs, eligibility, conflicts and playback
+cutoff boundaries are specified in the
+[voting contract](docs/voting.md). Public/everyone and private accepted-invite
+access follow F08; invitee-only voting remains blocked pending a distinct
+room-policy license, and location/time voting remains unresolved under D-06.
 See the [API contract](docs/api-contract.md) for the shared envelope and
 remaining approval boundaries. The [playlist and realtime contract](docs/playlists.md)
 documents CRUD/search, policy and invitation authorization, revisioned

@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.errors import APIError
@@ -14,6 +14,9 @@ from app.auth.security import keyed_digest, utc_now
 from app.core.config import Settings
 from app.notifications.service import DestinationReference, create_notification
 from app.rooms.models import (
+    QueueEntry,
+    QueueOperation,
+    QueueVote,
     Room,
     RoomEvent,
     RoomInvitation,
@@ -21,12 +24,15 @@ from app.rooms.models import (
     RoomMembership,
 )
 from app.rooms.schemas import (
+    QueueEntryResponse,
+    QueueSnapshot,
     RoomDetailResponse,
     RoomInvitationResponse,
     RoomParticipant,
     RoomPermissions,
     RoomResponse,
 )
+from app.catalog.models import Song
 
 
 def not_found() -> APIError:
@@ -111,11 +117,7 @@ def can_vote(db: Session, room: Room, account_id: UUID) -> bool:
         return False
     if room.status != "active":
         return False
-    return (
-        room.vote_eligibility == "everyone"
-        or room.host_account_id == account_id
-        or is_accepted_invitee(db, room.id, account_id)
-    )
+    return room.vote_eligibility == "everyone"
 
 
 def room_response(
@@ -203,7 +205,128 @@ def assert_expected_revision(room: Room, expected_revision: str) -> None:
             409,
             "REVISION_CONFLICT",
             "The room has changed. Refresh and try again.",
+            details={"currentRevision": str(room.revision)},
         )
+
+
+def require_queue_vote_eligibility(
+    db: Session,
+    room: Room,
+    account_id: UUID,
+) -> None:
+    if not can_read(db, room, account_id):
+        raise not_found()
+    if room.vote_eligibility == "invitees":
+        raise APIError(
+            403,
+            "LICENSE_REQUIRED",
+            "An invitees-only room voting license is required.",
+        )
+
+
+def check_queue_operation(
+    db: Session,
+    room: Room,
+    *,
+    actor_id: UUID,
+    operation_id: UUID,
+    fingerprint: str,
+) -> QueueOperation | None:
+    previous = db.scalar(
+        select(QueueOperation).where(
+            QueueOperation.room_id == room.id,
+            QueueOperation.operation_id == operation_id,
+        )
+    )
+    if previous is None:
+        return None
+    if (
+        previous.actor_account_id != actor_id
+        or previous.request_fingerprint != fingerprint
+    ):
+        raise APIError(
+            409,
+            "IDEMPOTENCY_CONFLICT",
+            "The operation ID was already used for a different request.",
+        )
+    return previous
+
+
+def record_queue_operation(
+    db: Session,
+    room: Room,
+    *,
+    actor_id: UUID,
+    operation_id: UUID,
+    fingerprint: str,
+) -> None:
+    db.add(
+        QueueOperation(
+            room_id=room.id,
+            operation_id=operation_id,
+            actor_account_id=actor_id,
+            request_fingerprint=fingerprint,
+            result_revision=room.revision + 1,
+        )
+    )
+
+
+def queue_snapshot(
+    db: Session,
+    room: Room,
+    viewer_id: UUID,
+) -> QueueSnapshot:
+    score = func.coalesce(func.sum(QueueVote.value), 0)
+    my_vote = func.coalesce(
+        func.max(
+            case(
+                (QueueVote.account_id == viewer_id, QueueVote.value),
+                else_=None,
+            )
+        ),
+        0,
+    )
+    rows = db.execute(
+        select(QueueEntry, Song, score, my_vote)
+        .join(Song, Song.id == QueueEntry.song_id)
+        .outerjoin(QueueVote, QueueVote.queue_entry_id == QueueEntry.id)
+        .where(
+            QueueEntry.room_id == room.id,
+            QueueEntry.status.in_(("current", "upcoming")),
+        )
+        .group_by(QueueEntry.id, Song.id)
+        .order_by(
+            case((QueueEntry.status == "current", 0), else_=1),
+            score.desc(),
+            QueueEntry.insertion_order,
+        )
+    ).all()
+    current: QueueEntryResponse | None = None
+    upcoming: list[QueueEntryResponse] = []
+    for entry, song, entry_score, viewer_vote in rows:
+        response = QueueEntryResponse(
+            id=entry.id,
+            song_id=song.id,
+            title=song.title,
+            artist=song.artist,
+            album=song.album,
+            duration_ms=song.duration_ms,
+            added_by_account_id=entry.added_by_account_id,
+            insertion_order=entry.insertion_order,
+            score=int(entry_score),
+            my_vote=int(viewer_vote),
+            added_at=entry.created_at,
+        )
+        if entry.status == "current":
+            current = response
+        else:
+            upcoming.append(response)
+    return QueueSnapshot(
+        room_id=room.id,
+        revision=str(room.revision),
+        current_entry=current,
+        items=upcoming,
+    )
 
 
 def add_event(

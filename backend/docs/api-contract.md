@@ -14,6 +14,9 @@ contract are implemented under `/api/v1` and documented in
 rules are not approved merely because they appear here or in generated
 OpenAPI. Preserve `GET /health`; it remains outside the `/api/v1` product
 namespace and retains its current readiness response.
+The Music Track Vote queue, score/ranking semantics, mutation revisions,
+eligibility boundary and queue realtime invalidations are documented in the
+[voting contract](./voting.md).
 
 ## HTTP and JSON conventions
 

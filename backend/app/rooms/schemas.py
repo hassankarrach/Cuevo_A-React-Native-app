@@ -138,3 +138,40 @@ class RoomEventResponse(AuthModel):
 class RoomCodeResponse(AuthModel):
     joined: bool
     room: RoomResponse
+
+
+QueueVoteValue = Literal[-1, 0, 1]
+
+
+class QueueMutation(AuthModel):
+    expected_revision: str = Field(pattern=r"^[1-9][0-9]{0,17}$")
+    operation_id: UUID
+
+
+class QueueSuggestionCreate(QueueMutation):
+    song_id: UUID
+
+
+class QueueVoteSet(QueueMutation):
+    value: QueueVoteValue
+
+
+class QueueEntryResponse(AuthModel):
+    id: UUID
+    song_id: UUID
+    title: str
+    artist: str
+    album: str | None
+    duration_ms: int
+    added_by_account_id: UUID | None
+    insertion_order: int
+    score: int
+    my_vote: QueueVoteValue
+    added_at: datetime
+
+
+class QueueSnapshot(AuthModel):
+    room_id: UUID
+    revision: str
+    current_entry: QueueEntryResponse | None
+    items: list[QueueEntryResponse]

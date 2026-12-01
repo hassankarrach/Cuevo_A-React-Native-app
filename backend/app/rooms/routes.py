@@ -24,9 +24,12 @@ from app.api.errors import APIError
 from app.auth.dependencies import Principal, current_principal
 from app.auth.models import Account, AuthSession
 from app.auth.security import keyed_digest, utc_now
+from app.catalog.models import Song
 from app.db.session import SessionLocal, get_db
 from app.notifications.service import DestinationReference, create_notification
 from app.rooms.models import (
+    QueueEntry,
+    QueueVote,
     Room,
     RoomEvent,
     RoomInvitation,
@@ -35,6 +38,10 @@ from app.rooms.models import (
 )
 from app.rooms.realtime import RoomEventHub, RoomSubscription, closed_signal
 from app.rooms.schemas import (
+    QueueMutation,
+    QueueSnapshot,
+    QueueSuggestionCreate,
+    QueueVoteSet,
     RoomCodeResponse,
     RoomCreate,
     RoomDetailResponse,
@@ -54,6 +61,7 @@ from app.rooms.service import (
     active_join_code,
     add_event,
     can_read,
+    check_queue_operation,
     create_invitation_notification,
     get_room,
     invitation_response,
@@ -65,6 +73,9 @@ from app.rooms.service import (
     request_fingerprint,
     require_active_room,
     require_room_read,
+    require_queue_vote_eligibility,
+    queue_snapshot,
+    record_queue_operation,
     room_response,
     assert_expected_revision,
 )
@@ -374,6 +385,261 @@ def get_room_snapshot(
 ) -> RoomDetailResponse:
     room = require_room_read(db, room_id, principal.account.id)
     return room_response(db, room, principal.account.id, detail=True)
+
+
+@router.get("/{roomId}/queue", response_model=QueueSnapshot)
+def get_room_queue(
+    room_id: UUID = Path(alias="roomId"),
+    principal: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
+) -> QueueSnapshot:
+    room = require_room_read(db, room_id, principal.account.id)
+    return queue_snapshot(db, room, principal.account.id)
+
+
+@router.post("/{roomId}/queue/suggestions", response_model=QueueSnapshot)
+def suggest_room_track(
+    body: QueueSuggestionCreate,
+    request: Request,
+    room_id: UUID = Path(alias="roomId"),
+    principal: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
+) -> QueueSnapshot:
+    room = require_active_room(db, room_id, principal.account.id)
+    require_queue_vote_eligibility(db, room, principal.account.id)
+    fingerprint = request_fingerprint(
+        "room.queue.suggest", body.model_dump(mode="json", by_alias=True)
+    )
+    previous = check_queue_operation(
+        db,
+        room,
+        actor_id=principal.account.id,
+        operation_id=body.operation_id,
+        fingerprint=fingerprint,
+    )
+    if previous is not None:
+        response = queue_snapshot(db, room, principal.account.id)
+        db.commit()
+        return response
+    assert_expected_revision(room, body.expected_revision)
+    song = db.get(Song, body.song_id)
+    if song is None:
+        raise APIError(404, "SONG_NOT_FOUND", "The requested song was not found.")
+    duplicate = db.scalar(
+        select(QueueEntry.id).where(
+            QueueEntry.room_id == room.id,
+            QueueEntry.song_id == song.id,
+            QueueEntry.status.in_(("current", "upcoming")),
+        )
+    )
+    if duplicate is not None:
+        raise APIError(
+            409,
+            "DUPLICATE_SONG",
+            "This song is already current or upcoming in the room.",
+        )
+    entry = QueueEntry(
+        room_id=room.id,
+        song_id=song.id,
+        added_by_account_id=principal.account.id,
+        insertion_order=room.queue_next_order,
+        status="upcoming",
+    )
+    room.queue_next_order += 1
+    db.add(entry)
+    db.flush()
+    record_queue_operation(
+        db,
+        room,
+        actor_id=principal.account.id,
+        operation_id=body.operation_id,
+        fingerprint=fingerprint,
+    )
+    event = add_event(
+        db,
+        room,
+        actor_id=principal.account.id,
+        operation_id=body.operation_id,
+        event_type="room.queue.updated",
+        payload={"change": "queue"},
+    )
+    response = queue_snapshot(db, room, principal.account.id)
+    _commit_and_emit(request, db, room.id, event)
+    return response
+
+
+@router.delete(
+    "/{roomId}/queue/{entryId}",
+    response_model=QueueSnapshot,
+)
+def remove_room_suggestion(
+    body: QueueMutation,
+    request: Request,
+    room_id: UUID = Path(alias="roomId"),
+    entry_id: UUID = Path(alias="entryId"),
+    principal: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
+) -> QueueSnapshot:
+    room = require_active_room(db, room_id, principal.account.id)
+    require_queue_vote_eligibility(db, room, principal.account.id)
+    data = {
+        "expectedRevision": body.expected_revision,
+        "operationId": str(body.operation_id),
+        "entryId": str(entry_id),
+    }
+    fingerprint = request_fingerprint("room.queue.remove", data)
+    previous = check_queue_operation(
+        db,
+        room,
+        actor_id=principal.account.id,
+        operation_id=body.operation_id,
+        fingerprint=fingerprint,
+    )
+    if previous is not None:
+        response = queue_snapshot(db, room, principal.account.id)
+        db.commit()
+        return response
+    assert_expected_revision(room, body.expected_revision)
+    entry = db.scalar(
+        select(QueueEntry)
+        .where(
+            QueueEntry.id == entry_id,
+            QueueEntry.room_id == room.id,
+        )
+        .with_for_update()
+    )
+    if entry is None:
+        raise not_found()
+    if entry.status == "current":
+        raise APIError(
+            409,
+            "CURRENT_TRACK",
+            "The current track cannot be removed through queue suggestions.",
+        )
+    if entry.status != "upcoming":
+        raise APIError(
+            409,
+            "QUEUE_ENTRY_NOT_UPCOMING",
+            "Only upcoming suggestions can be removed.",
+        )
+    if (
+        entry.added_by_account_id != principal.account.id
+        and room.host_account_id != principal.account.id
+    ):
+        raise APIError(
+            403,
+            "FORBIDDEN",
+            "Only the suggester or room host may remove this suggestion.",
+        )
+    entry.status = "removed"
+    record_queue_operation(
+        db,
+        room,
+        actor_id=principal.account.id,
+        operation_id=body.operation_id,
+        fingerprint=fingerprint,
+    )
+    event = add_event(
+        db,
+        room,
+        actor_id=principal.account.id,
+        operation_id=body.operation_id,
+        event_type="room.queue.updated",
+        payload={"change": "queue"},
+    )
+    response = queue_snapshot(db, room, principal.account.id)
+    _commit_and_emit(request, db, room.id, event)
+    return response
+
+
+@router.put(
+    "/{roomId}/queue/{entryId}/vote",
+    response_model=QueueSnapshot,
+)
+def set_room_track_vote(
+    body: QueueVoteSet,
+    request: Request,
+    room_id: UUID = Path(alias="roomId"),
+    entry_id: UUID = Path(alias="entryId"),
+    principal: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
+) -> QueueSnapshot:
+    room = require_active_room(db, room_id, principal.account.id)
+    require_queue_vote_eligibility(db, room, principal.account.id)
+    data = body.model_dump(mode="json", by_alias=True)
+    data["entryId"] = str(entry_id)
+    fingerprint = request_fingerprint("room.queue.vote", data)
+    previous = check_queue_operation(
+        db,
+        room,
+        actor_id=principal.account.id,
+        operation_id=body.operation_id,
+        fingerprint=fingerprint,
+    )
+    if previous is not None:
+        response = queue_snapshot(db, room, principal.account.id)
+        db.commit()
+        return response
+    assert_expected_revision(room, body.expected_revision)
+    entry = db.scalar(
+        select(QueueEntry)
+        .where(
+            QueueEntry.id == entry_id,
+            QueueEntry.room_id == room.id,
+        )
+        .with_for_update()
+    )
+    if entry is None:
+        raise not_found()
+    if entry.status == "current":
+        raise APIError(
+            409,
+            "CURRENT_TRACK",
+            "The current track cannot be voted on.",
+        )
+    if entry.status != "upcoming":
+        raise APIError(
+            409,
+            "VOTING_CLOSED",
+            "Voting is closed for this queue entry.",
+        )
+    vote = db.scalar(
+        select(QueueVote)
+        .where(
+            QueueVote.queue_entry_id == entry.id,
+            QueueVote.account_id == principal.account.id,
+        )
+        .with_for_update()
+    )
+    if vote is None:
+        db.add(
+            QueueVote(
+                queue_entry_id=entry.id,
+                account_id=principal.account.id,
+                value=body.value,
+            )
+        )
+    else:
+        vote.value = body.value
+        vote.updated_at = utc_now()
+    record_queue_operation(
+        db,
+        room,
+        actor_id=principal.account.id,
+        operation_id=body.operation_id,
+        fingerprint=fingerprint,
+    )
+    event = add_event(
+        db,
+        room,
+        actor_id=principal.account.id,
+        operation_id=body.operation_id,
+        event_type="room.queue.updated",
+        payload={"change": "queue"},
+    )
+    response = queue_snapshot(db, room, principal.account.id)
+    _commit_and_emit(request, db, room.id, event)
+    return response
 
 
 @router.patch("/{roomId}", response_model=RoomResponse)
