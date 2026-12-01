@@ -16,13 +16,14 @@ export function parsePlaylistSong(value: unknown): Song {
     source: { provider: source?.providerName ?? '', trackId: source?.providerTrackId ?? '', url: source?.referenceUrl ?? '', retrievedOn: source?.retrievedOn ?? '' } };
 }
 export async function loadPlaylistSong(request: PlaylistRequest, id: string) {
+  if (!isUuid(id)) throw new Error('This song is unavailable.');
   const song = parsePlaylistSong(await request(`/api/v1/songs/${encodeURIComponent(id)}`));
   if (song.id !== id) throw new Error('The service returned the wrong song.');
   registerPlaylistSong(song); return song;
 }
 export async function searchPlaylistSongs(request: PlaylistRequest, query: string, cursor?: string) {
   const data = await request(`/api/v1/songs?q=${encodeURIComponent(query)}&limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`) as { items?: unknown[]; nextCursor?: string | null };
-  if (!data || !Array.isArray(data.items) || (data.nextCursor !== null && typeof data.nextCursor !== 'string')) throw new Error('Song search is unavailable.');
+  if (!data || !Array.isArray(data.items) || (data.nextCursor !== null && (typeof data.nextCursor !== 'string' || !data.nextCursor))) throw new Error('Song search is unavailable.');
   const results = data.items.map(parsePlaylistSong); results.forEach(registerPlaylistSong);
   return { items: results, nextCursor: data.nextCursor };
 }

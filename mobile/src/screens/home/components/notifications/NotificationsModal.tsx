@@ -7,29 +7,31 @@ import Svg, { Path } from 'react-native-svg';
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { AccessibilityInfo, Animated, Image, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { MockNotification, NotificationKind } from '../../../../data/mockNotifications';
-import { getMockAccount } from '../../../../data/mockAccounts';
+import { notificationSummary, type AppNotification } from '../../../../api/notifications';
 import { colors } from '../../../../theme/colors';
 import { fonts } from '../../../../theme/fonts';
 
-const appearances: Record<NotificationKind, ComponentProps<typeof Ionicons>['name']> = {
-  'friend-request': 'person-add',
-  'friend-accepted': 'people',
-  'room-invite': 'radio',
-  'playlist-invite': 'albums',
-  'playlist-update': 'musical-notes',
-  'room-activity': 'people-circle',
+const appearances: Record<string, ComponentProps<typeof Ionicons>['name']> = {
+  'friend_request': 'person-add',
+  'friend_accepted': 'people',
+  'room_invitation': 'radio',
+  'playlist_invitation': 'albums',
+  'playlist_updated': 'musical-notes',
+  'room_activity': 'people-circle',
 };
 
-export default function NotificationsModal({ visible, top, notifications, onClose, onReadAll, onOpen, onRespond }: {
-  visible: boolean; top: number; notifications: MockNotification[]; onClose: () => void; onReadAll: () => void;
-  onOpen: (notification: MockNotification) => void;
-  onRespond: (id: string, response: 'accepted' | 'declined') => void;
+export default function NotificationsModal({ visible, top, notifications, onClose, onReadAll, onOpen, onRespond, loading, busy, error, hasMore, onMore, onRefresh, responses, actionTargets }: {
+  visible: boolean; top: number; notifications: AppNotification[]; onClose: () => void; onReadAll: () => void;
+  onOpen: (notification: AppNotification) => void;
+  actionTargets: string[]; responses: Record<string, 'accepted' | 'declined'>; loading: boolean; busy: boolean; error: string; hasMore: boolean; onMore: () => void; onRefresh: () => void;
+  onRespond: (notification: AppNotification, response: 'accepted' | 'declined') => void;
 }) {
   const styles = useThemedStyles(baseStyles);
   const colors = useAppColors();
 
   const { width, height } = useWindowDimensions();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { if (!visible) return; const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [visible]);
   const [pop] = useState(() => new Animated.Value(0));
   const isVisible = useRef(visible);
   useEffect(() => {
@@ -48,7 +50,7 @@ export default function NotificationsModal({ visible, top, notifications, onClos
     else Animated.spring(pop, { toValue: 1, stiffness: 340, damping: 25, mass: 0.8, useNativeDriver: true }).start();
   }
   const insets = useSafeAreaInsets();
-  const unread = notifications.filter(notification => !notification.read).length;
+  const unread = notifications.filter(notification => !notification.readAt).length;
   const panelTop = Math.min(top, insets.top + 85);
   return <Modal visible={visible} transparent animationType="none" onShow={popIn} onRequestClose={onClose}>
     <ToastViewport active={visible}>
@@ -58,43 +60,45 @@ export default function NotificationsModal({ visible, top, notifications, onClos
         <ModalSurface solid radius={23} />
         <View style={styles.header}>
           <Text accessibilityRole="header" style={styles.title}>Notifications</Text>
-          <Pressable onPress={onReadAll} disabled={unread === 0} accessibilityRole="button" accessibilityState={{ disabled: unread === 0 }} style={styles.readAll}>
+          <Pressable onPress={onReadAll} disabled={unread === 0 || busy || loading} accessibilityRole="button" accessibilityState={{ disabled: unread === 0 }} style={styles.readAll}>
             <Text style={[styles.readAllText, unread === 0 && styles.muted]}>Mark all read</Text>
           </Pressable>
         </View>
         <View pointerEvents="none" style={styles.divider} />
         <ScrollView showsVerticalScrollIndicator={false} style={styles.scroll} contentContainerStyle={styles.list}>
           {notifications.map(notification => {
-            const actor = getMockAccount(notification.actorId);
-            const summary = notification.message.replace(/\.$/, '').replace('wants to connect with you', 'wants to connect').replace('invited you to build', 'invited you to').replace('added a song to', 'updated').replace('accepted your friend request', 'accepted your request');
-            const isFriend = notification.destination.type === 'profile';
-            const actionable = ['friend-request', 'room-invite', 'playlist-invite'].includes(notification.kind);
-            return <View key={notification.id} style={[styles.notification, !notification.read && styles.unread]}>
+            const actor = notification.actor;
+            const summary = notificationSummary(notification);
+            const minutesAgo = Math.max(0, Math.floor((now - Date.parse(notification.createdAt)) / 60000));
+            const isFriend = notification.destination?.type === 'profile';
+            const actionable = !!notification.destination && actionTargets.includes(`${notification.kind}:${notification.destination.type}:${notification.destination.id}`) && !responses[notification.id];
+            return <View key={notification.id} style={[styles.notification, !notification.readAt && styles.unread]}>
               <View style={styles.avatarContainer}>
-                {isFriend && !actor?.avatarUri
-                  ? <View style={[styles.avatar, styles.avatarFallback, { backgroundColor: actor?.avatarColor ?? '#E8E8E8' }]}><Text style={styles.initial}>{actor?.displayName.charAt(0) ?? '?'}</Text></View>
-                  : <Image source={isFriend && actor?.avatarUri ? { uri: actor.avatarUri } : require('../../../../../assets/covers/notification-default.jpg')} style={styles.avatar} accessible={false} />}
-                <View style={styles.kindBadge} pointerEvents="none"><Ionicons name={appearances[notification.kind]} size={11} color="#FFFFFF" accessible={false} /></View>
+                {isFriend
+                  ? <View style={[styles.avatar, styles.avatarFallback]}><Text style={styles.initial}>{(actor?.displayName || actor?.username || '?').charAt(0)}</Text></View>
+                  : <Image source={require('../../../../../assets/covers/notification-default.jpg')} style={styles.avatar} accessible={false} />}
+                <View style={styles.kindBadge} pointerEvents="none"><Ionicons name={appearances[notification.kind] ?? 'notifications'} size={11} color="#FFFFFF" accessible={false} /></View>
               </View>
               <View style={styles.body}>
-                <Pressable onPress={() => onOpen(notification)} accessibilityRole="button" accessibilityLabel={`${notification.read ? '' : 'Unread. '}${summary}`} style={styles.titleRow}>
+                <Pressable onPress={() => onOpen(notification)} accessibilityRole="button" accessibilityLabel={`${notification.readAt ? '' : 'Unread. '}${summary}`} style={styles.titleRow}>
                   <Text numberOfLines={2} style={styles.itemTitle}>{summary}</Text>
                   <View style={styles.meta}>
-                    <Text style={styles.time}>{notification.minutesAgo < 60 ? `${notification.minutesAgo} min ago` : `${Math.floor(notification.minutesAgo / 60)} hr ago`}</Text>
-                    {!notification.read && <View style={styles.unreadDot} />}
+                    <Text style={styles.time}>{minutesAgo < 60 ? `${minutesAgo} min ago` : `${Math.floor(minutesAgo / 60)} hr ago`}</Text>
+                    {!notification.readAt && <View style={styles.unreadDot} />}
                   </View>
                 </Pressable>
-                {(actionable || notification.response) && <View style={styles.actions}>
-                {actionable && !notification.response && <View style={styles.actionGroup}>
-                  <Pressable onPress={() => onRespond(notification.id, 'accepted')} accessibilityRole="button" accessibilityLabel={`Accept ${notification.title.toLowerCase()}`} style={styles.accept} hitSlop={4}><Text style={styles.acceptText}>Accept</Text></Pressable>
-                  <Pressable onPress={() => onRespond(notification.id, 'declined')} accessibilityRole="button" accessibilityLabel={`Decline ${notification.title.toLowerCase()}`} style={styles.decline} hitSlop={4}><Svg width={16} height={16} viewBox="0 0 24 24" accessible={false}><Path d="M6 6 18 18M18 6 6 18" stroke={colors.textSecondary} strokeWidth={4} strokeLinecap="round" /></Svg></Pressable>
-                </View>}
-                {notification.response && <View accessible accessibilityLiveRegion="polite" accessibilityLabel={notification.response === 'accepted' ? 'Accepted' : 'Declined'}><Ionicons name={notification.response === 'accepted' ? 'checkmark-circle-outline' : 'close-circle-outline'} size={22} color={colors.textSecondary} accessible={false} /></View>}
-                </View>}
+                {responses[notification.id] && <View style={styles.actions}><Ionicons name={responses[notification.id] === 'accepted' ? 'checkmark-circle' : 'close-circle'} size={22} color={colors.textSecondary} accessibilityLabel={responses[notification.id] === 'accepted' ? 'Accepted' : 'Declined'} /></View>}
+                {actionable && <View style={styles.actions}><View style={styles.actionGroup}>
+                  <Pressable disabled={busy || loading} onPress={() => onRespond(notification, 'accepted')} accessibilityRole="button" accessibilityLabel="Accept invitation or request" style={styles.accept} hitSlop={4}><Text style={styles.acceptText}>Accept</Text></Pressable>
+                  <Pressable disabled={busy || loading} onPress={() => onRespond(notification, 'declined')} accessibilityRole="button" accessibilityLabel="Decline invitation or request" style={styles.decline} hitSlop={4}><Svg width={16} height={16} viewBox="0 0 24 24" accessible={false}><Path d="M6 6 18 18M18 6 6 18" stroke={colors.textSecondary} strokeWidth={4} strokeLinecap="round" /></Svg></Pressable>
+                </View></View>}
               </View>
             </View>;
           })}
-          {notifications.length === 0 && <View style={styles.empty}><Ionicons name="notifications-off" size={30} color={colors.textSecondary} /><Text style={styles.message}>You’re all caught up.</Text></View>}
+          {loading && <Text style={styles.message}>Loading notifications…</Text>}
+          {!!error && <View style={styles.empty}><Text style={styles.message}>{error}</Text><Pressable disabled={busy || loading} onPress={onRefresh} accessibilityRole="button"><Text style={styles.readAllText}>Retry</Text></Pressable></View>}
+          {hasMore && <Pressable disabled={busy || loading} onPress={onMore} accessibilityRole="button" style={styles.readAll}><Text style={styles.readAllText}>{busy ? 'Loading…' : 'Load more'}</Text></Pressable>}
+          {!loading && !error && notifications.length === 0 && <View style={styles.empty}><Ionicons name="notifications-off" size={30} color={colors.textSecondary} /><Text style={styles.message}>You’re all caught up.</Text></View>}
         </ScrollView>
       </Animated.View>
     </View>

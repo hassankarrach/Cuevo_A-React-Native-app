@@ -43,6 +43,11 @@ export function mergePlaylist(current: ServerPlaylist[], incoming: ServerPlaylis
   if (previous && BigInt(previous.revision) > BigInt(incoming.revision)) return current;
   return previous ? current.map(item => item.id === incoming.id ? incoming : item) : [incoming, ...current];
 }
+export async function searchPlaylistPage(request: PlaylistRequest, query: string, cursor?: string) {
+  const data = object(await request(`/api/v1/playlists?limit=20&q=${encodeURIComponent(query.trim())}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`));
+  if (!Array.isArray(data.items) || (data.nextCursor !== null && (typeof data.nextCursor !== 'string' || !data.nextCursor))) throw invalidResponse('The service returned an invalid playlist page.');
+  return { items: data.items.map(parsePlaylist), nextCursor: data.nextCursor as string | null };
+}
 export class PlaylistApi {
   constructor(private request: PlaylistRequest, private operationId: () => string) {}
   async list(query = '') {

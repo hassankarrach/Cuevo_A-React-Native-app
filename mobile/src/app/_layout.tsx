@@ -10,6 +10,7 @@ import { MockRoomsProvider } from '../state/MockRoomsContext';
 import { PlaylistsProvider } from '../state/PlaylistsContext';
 import { BillingProvider } from '../state/BillingContext';
 import { SettingsProvider } from '../state/SettingsContext';
+import { NotificationsProvider } from '../state/NotificationsContext';
 import { FriendshipsProvider } from '../state/FriendshipsContext';
 import { ProfileProvider } from '../state/ProfileContext';
 import { ToastViewport } from '../components/AppToast';
@@ -45,6 +46,6 @@ export default function RootLayout() {
 function AccountProviders() {
   const { account } = useAuth();
   return <SettingsProvider key={account?.id ?? 'signed-out'}><BillingProvider><ProfileProvider><FriendshipsProvider>
-    <ServerRoomsProvider><MockRoomsProvider><PlaylistsProvider><Stack screenOptions={{ headerShown: false }} /></PlaylistsProvider></MockRoomsProvider></ServerRoomsProvider>
+    <ServerRoomsProvider><MockRoomsProvider><PlaylistsProvider><NotificationsProvider><Stack screenOptions={{ headerShown: false }} /></NotificationsProvider></PlaylistsProvider></MockRoomsProvider></ServerRoomsProvider>
   </FriendshipsProvider></ProfileProvider></BillingProvider></SettingsProvider>;
 }

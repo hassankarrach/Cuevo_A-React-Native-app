@@ -2,10 +2,12 @@ import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useAppColors } from '../../theme/useAppColors';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { getSong } from '../../data/songs';
+import { getSong, type Song } from '../../data/songs';
 import { usePlaylists } from '../../state/PlaylistsContext';
+import { isUuid } from '../../api/playlists';
+import { loadPlaylistSong } from '../../api/playlistSongs';
 import { getQueueSong } from '../../state/roomQueue';
 import { colors } from '../../theme/colors';
 import { fonts } from '../../theme/fonts';
@@ -16,9 +18,23 @@ export default function SongScreen() {
   const colors = useAppColors();
 
   const { id } = useLocalSearchParams<{ id: string }>();
-  const song = getSong(id);
-  const { playlists } = usePlaylists();
+  const { playlists, request } = usePlaylists();
+  const serverId = isUuid(id);
+  const [detail, setDetail] = useState<{ id: string; song?: Song; error?: string }>({ id: '' });
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (!isUuid(id)) return;
+    let active = true;
+    void loadPlaylistSong(request, id).then(song => { if (active) setDetail({ id, song }); })
+      .catch(cause => { if (active) setDetail({ id, error: cause instanceof Error ? cause.message : 'Song unavailable.' }); });
+    return () => { active = false; };
+  }, [id, request, retry]);
+  const song = serverId ? (detail.id === id ? detail.song : undefined) : getSong(id);
   const [linkError, setLinkError] = useState('');
+  if (serverId && !song) return <UtilityPage title="Song">
+    <Text accessibilityRole={detail.id === id && detail.error ? 'alert' : undefined} style={styles.metadata}>{detail.id === id && detail.error ? detail.error : 'Loading song…'}</Text>
+    {detail.id === id && detail.error && <Pressable onPress={() => { setDetail({ id: '' }); setRetry(current => current + 1); }} accessibilityRole="button" style={styles.source}><Text style={styles.sourceText}>Retry</Text></Pressable>}
+  </UtilityPage>;
   if (!song) {
     const track = getQueueSong(id);
     if (!track) return <UtilityPage title="Song"><Text style={styles.metadata}>Song unavailable.</Text></UtilityPage>;
@@ -36,10 +52,11 @@ export default function SongScreen() {
   async function openSource() {
     if (!song) return;
     try {
+      if (!/^https:\/\//i.test(song.source.url)) throw new Error('Source unavailable');
       await Linking.openURL(song.source.url);
       setLinkError('');
     } catch {
-      setLinkError('Could not open Apple Music. Please try again.');
+      setLinkError('Could not open the source. Please try again.');
     }
   }
 
@@ -52,9 +69,9 @@ export default function SongScreen() {
       <Text style={styles.metadata}>{song.duration} · {song.releaseDate.slice(0, 4)}</Text>
       <View style={styles.tags}>{song.genres.map(genre => <View key={genre} style={styles.tag}><Text style={styles.tagText}>{genre}</Text></View>)}</View>
     </View>
-    <Pressable onPress={openSource} accessibilityRole="link" style={styles.source}>
-      <Ionicons name="musical-notes" size={20} color="#FFFFFF" accessible={false} /><Text style={styles.sourceText}>Open in Apple Music</Text>
-    </Pressable>
+    {!!song.source.url && /^https:\/\//i.test(song.source.url) && <Pressable onPress={openSource} accessibilityRole="link" style={styles.source}>
+      <Ionicons name="musical-notes" size={20} color="#FFFFFF" accessible={false} /><Text style={styles.sourceText}>Open source</Text>
+    </Pressable>}
     {!!linkError && <Text accessibilityRole="alert" style={styles.error}>{linkError}</Text>}
     {containingPlaylists.length > 0 && <View style={styles.details}>
       <Text accessibilityRole="header" style={styles.heading}>In these playlists</Text>

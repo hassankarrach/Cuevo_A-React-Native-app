@@ -1564,3 +1564,14 @@ See [AI_ASSISTANT_LEARNING_GUIDE.md](AI_ASSISTANT_LEARNING_GUIDE.md) for the cur
 - Home initial skeleton timing (2026-11-30): an uncached mount keeps the skeleton for at least two seconds, while requests start immediately. Slow requests keep it visible longer. The initial timer is skipped when both providers already finished loading, so returning to cached Home does not add another delay. Effect cleanup cancels the timer on unmount.
 
 - Cuevo Plus soft gradient (2026-11-30): replaced the dark full-screen gradient with feathered peach, coral, orange and apricot ellipses on a warm white base. Rotating and overlapping native radial-gradient Views creates the reference's flowing color-cloud effect without a bitmap or new dependency. Headline, close control, status bar and included-plan copy now use dark/orange tones for contrast on the lighter background; layout and purchase controls are unchanged.
+
+## In-app notification API — 2026-12-01
+
+- React Context owns shared server notification state, like a shared React web store. Mounting it beneath the account-keyed provider tree discards the previous account's items on account changes. Native `AppState` foreground events trigger a refresh; this is the mobile equivalent of refreshing on browser visibility/focus.
+- Cursor pagination appends deduplicated records, while the separate unread-count endpoint covers items outside the loaded page. Marking a notification read and accepting its invitation are separate server operations: read state never implies acceptance or grants access.
+
+## Global search requests — 2026-12-01
+
+- A debounce timer waits briefly after typing before issuing requests. Effect cleanup cancels the timer, while request-generation and lifecycle checks stop older network responses from replacing the latest query. This uses the same React effect patterns as a web search box.
+- `Promise.allSettled` keeps successful categories visible when another request fails. Songs and playlists each retain their own opaque cursor, so Load more uses the server's ordering/filter boundary rather than slicing a client fixture array.
+- Song details fetch by the server UUID on mount; an in-memory artwork/metadata cache is useful for display but is not the source of truth for a direct detail link.

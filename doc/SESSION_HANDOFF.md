@@ -1,10 +1,10 @@
-# Session handoff — 2026-11-30
+# Session handoff — 2026-12-01
 
 ## Resume here
 
 Workspace: `/Users/zero/Desktop/MusicRoom`, branch `main`. Read root/mobile `AGENTS.md`, then [FRONTEND_INTEGRATION.md](FRONTEND_INTEGRATION.md) for the detailed implementation/contract record. This checkpoint supersedes the historical handoffs below.
 
-The user requested saving documentation, committing/pushing the current frontend progress, and shutting down the simulator and API. Completed: implementation commit `d5f211b` pushed to `origin/main`; iPhone 17 shut down and Simulator app closed; local Uvicorn API stopped (port 8000 has no listener); project PostgreSQL/Mailpit containers verified Exited (0), with volumes retained. Metro was left running. Typecheck/lint/whitespace checks passed; acceptance/regression execution remains deferred. Do not reset devices or databases on resume. Check which services remain running before starting them.
+Latest session: user requested starting the backend and simulator, then implementing in-app notifications while deferring backend invitation gaps. Existing PostgreSQL/Mailpit containers and Uvicorn were started; `/health` reported API/database ready. Metro was started and Expo Go opened on the existing iPhone 17. No reset, seed or migration was performed. Check services before starting duplicates. `origin/backend` was fetched and has no commits awaiting merge into main. Notification and catalog/global-search client changes are uncommitted; no push was requested. Live acceptance/regression execution remains deferred.
 
 ### Current implementation
 
@@ -12,7 +12,7 @@ The user requested saving documentation, committing/pushing the current frontend
 - Playlists REST: real list/search/detail, create/edit/delete, entry add/remove/reorder, catalog-backed song picker and supported invitation operations. Stable entry IDs, server revisions/permissions and account-pinned requests are preserved. Private invitation responses and historical outgoing invitation management still need teammate contracts.
 - Rooms REST: real discovery/search/detail/roster, create/edit/join/leave/end, invitations and code management/redemption. The original room layout is reused. No simulated queue/playback mutations are attached to server rooms.
 - Profiles/friendships: server profile/photo/preferences/privacy saves, authorized other profiles/avatars, friend-request send/accept/decline/cancel/remove and paginated lists. Settings links to `/friends`; room/playlist participants open real profiles. Privacy uses the backend's one shared visibility setting.
-- Next endpoint slice: durable in-app notifications (listing, pagination, read state and actual response actions). Global people search is limited to authorized friends/request summaries because general profile search is absent. Remaining catalog/global-search wiring and room/playlist realtime subscriptions are still pending.
+- In-app notifications now use server listing/pagination, unread count, durable single/all read state and current friendship/invitation response IDs. Existing modal design is retained; private-playlist response gaps remain deferred. Typecheck/lint/whitespace checks pass; live acceptance/regression execution remains deferred. See FRONTEND_INTEGRATION.md for details. Global people search is limited to authorized friends/request summaries because general profile search is absent. Catalog/global search now queries backend songs and playlists with pagination, partial failures/retry and stale-request guards; UUID song details fetch from the server. Live acceptance/regression execution remains deferred. Room/playlist realtime subscriptions are still pending.
 - Backend source is teammate-owned and unchanged. AI integration remains on hold. Do not add backend workarounds; retain drafted requests in FRONTEND_INTEGRATION.md. Queue/voting/playback, genre metadata and general profile discovery need backend contracts/features; historical outgoing invitation lists are also absent.
 
 ### UI checkpoint
