@@ -62,4 +62,5 @@ def current_principal(
         raise APIError(401, "SESSION_REVOKED", "The session is no longer active.")
     if session.absolute_expires_at <= now or session.access_expires_at <= now:
         raise APIError(401, "SESSION_EXPIRED", "The session has expired.")
+    request.state.actor_account_id = account.id
     return Principal(account=account, session=session)

@@ -24,6 +24,7 @@ from app.api.errors import APIError
 from app.auth.dependencies import Principal, current_principal
 from app.auth.models import Account, AuthSession
 from app.auth.security import keyed_digest, utc_now
+from app.core.audit import log_websocket_connection
 from app.catalog.models import Song
 from app.db.session import SessionLocal, get_db
 from app.notifications.service import DestinationReference, create_notification
@@ -120,38 +121,35 @@ def _event_dict(event: RoomEvent) -> dict[str, object]:
 
 def _emit_after_commit(
     request: Request,
+    db: Session,
     room_id: UUID,
     event: dict[str, object],
     *,
     close_after_publish: bool = False,
 ) -> None:
-    db = SessionLocal()
-    try:
-        def authorized(subscription: RoomSubscription) -> bool:
-            auth_session = db.get(
-                AuthSession, subscription.session_id, populate_existing=True
-            )
-            now = utc_now()
-            if (
-                auth_session is None
-                or auth_session.revoked_at is not None
-                or auth_session.access_expires_at <= now
-                or auth_session.absolute_expires_at <= now
-                or auth_session.access_token_digest
-                != subscription.access_token_digest
-            ):
-                return False
-            room = get_room(db, room_id)
-            return room is not None and can_read(db, room, subscription.account_id)
-
-        _hub(request).publish(
-            room_id,
-            event,
-            authorized,
-            close_after_publish=close_after_publish,
+    def authorized(subscription: RoomSubscription) -> bool:
+        auth_session = db.get(
+            AuthSession, subscription.session_id, populate_existing=True
         )
-    finally:
-        db.close()
+        now = utc_now()
+        if (
+            auth_session is None
+            or auth_session.revoked_at is not None
+            or auth_session.access_expires_at <= now
+            or auth_session.absolute_expires_at <= now
+            or auth_session.access_token_digest
+            != subscription.access_token_digest
+        ):
+            return False
+        room = get_room(db, room_id)
+        return room is not None and can_read(db, room, subscription.account_id)
+
+    _hub(request).publish(
+        room_id,
+        event,
+        authorized,
+        close_after_publish=close_after_publish,
+    )
 
 
 def _commit_and_emit(
@@ -167,6 +165,7 @@ def _commit_and_emit(
     if value is not None:
         _emit_after_commit(
             request,
+            db,
             room_id,
             value,
             close_after_publish=close_after_publish,
@@ -1478,6 +1477,11 @@ async def room_events(
         int(after_revision) if after_revision is not None else 0,
     )
     await websocket.accept()
+    log_websocket_connection(
+        websocket,
+        str(account_id),
+        "WS /api/v1/rooms/{roomId}/events",
+    )
     try:
         with SessionLocal() as db:
             room = get_room(db, room_id)

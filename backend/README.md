@@ -6,9 +6,9 @@ React Native/Expo frontend.
 
 ## Requirements
 
-- Python 3.12 (the pinned dependencies were verified on this version)
+- Python 3.12 (the supported backend runtime)
 - Docker with Docker Compose (recommended for PostgreSQL)
-- PostgreSQL 16 if running PostgreSQL directly instead of Docker
+- PostgreSQL 16 (the supported database version)
 
 ## Linux/macOS setup
 
@@ -158,6 +158,8 @@ served, and no playback SDK is included.
 | `GOOGLE_IOS_CLIENT_ID` | No | Public iOS OAuth client ID used to validate Google `azp` when present |
 | `GOOGLE_SERVER_CLIENT_ID` | No | Public server OAuth client ID used as the Google ID-token audience |
 | `AUTH_RATE_LIMIT_*` | No | Development/test-only per-window request maxima (1–1000); defaults match the production policy |
+| `CLIENT_ACTION_RATE_LIMIT_ACCOUNT_MINUTE` | No | Client-action submissions per authenticated account per minute (default 120) |
+| `CLIENT_ACTION_RATE_LIMIT_IP_MINUTE` | No | Client-action submissions per IP per minute (default 1200) |
 
 Example values in `.env.example` contain development-only placeholder
 credentials. The application fails startup configuration if `DATABASE_URL` is
@@ -168,6 +170,14 @@ The example `AUTH_SECRET_KEY` is a placeholder and must be replaced with a
 fresh local value. `ENVIRONMENT=production` is intentionally rejected until a
 production email delivery adapter is approved; the current SMTP adapter is for
 local Mailpit only.
+
+The backend has no production-ready deployment profile. Production startup
+fails closed; do not disable that guard or use example credentials. Configure
+secret values through a deployment secret manager only after the email adapter,
+TLS/proxy trust, log retention, backup/restore and rate-limit topology are
+approved. Application logs contain only structured route/status/request and
+validated client metadata, never request bodies, authorization headers or
+query values. See [security and operations](docs/security-and-operations.md).
 
 ## PostgreSQL without Docker
 
@@ -223,7 +233,10 @@ genre, and provider-record tables; it does not seed metadata.
 `0007_notifications` adds durable recipient-scoped notification records and
 idempotency keys; it creates no sample notifications. `0008_playlists` adds
 collaborative playlists and `0009_rooms` adds rooms, memberships, invitations,
-join-code digests and revisioned room events. Migrations never seed demo data.
+join-code digests and revisioned room events. `0010_music_track_vote` adds
+queue/vote operations; `0011_host_playback_state` adds host-authoritative
+playback state; `0012_client_action_logs` adds authenticated, bounded
+client-action records. Migrations never seed demo data.
 
 ## Tests
 
@@ -242,6 +255,11 @@ active challenge codes.
 
 See the [auth lifecycle guide](docs/auth-lifecycle.md) for local Mailpit,
 migration, request examples, and rate-limit policy. See
+[security and operations](docs/security-and-operations.md) for action/log
+coverage, the D-01 load-test scope, environment choices, CI and measured
+performance methodology/results. The repository has no configured Python
+linter or type checker; CI runs PostgreSQL migration consistency and the
+backend test suite, without claiming unsupported checks. See
 [profile/friendship contract](docs/profile-and-friendship.md) for profile
 limits/privacy, friendship transitions, and disposable integration-test
 accounts. See the [room lifecycle/access contract](docs/rooms.md) for
@@ -258,10 +276,10 @@ approved static metadata source, field mapping, import commands, stable IDs,
 and search contract. Apple metadata records do not provide playable audio or
 an artwork license.
 
-The current 125-test backend suite passed on Python 3.13.1 against isolated
-PostgreSQL 16. Migration `0006_song_catalog` was applied from an empty
-database, and Alembic reported no model/schema drift. Python 3.12 remains the
-documented baseline; the handoff reports dependency-installation failure on
-Python 3.14, which remains unverified. See
+The 163-test backend suite passed locally on Python 3.13.1 against isolated
+PostgreSQL 16. A fresh database migrated through `0012_client_action_logs`,
+and Alembic reported no model/schema drift. CI is configured for the supported
+Python 3.12 and PostgreSQL 16 versions; a GitHub-hosted CI run remains pending.
+Python 3.14 is unverified. See
 [foundation verification](docs/foundation-verification.md) for the recorded
 environment checks.

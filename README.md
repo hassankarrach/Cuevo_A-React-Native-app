@@ -47,6 +47,8 @@ Mac setup is complete; the current UI has been previewed in Expo Go on the iPhon
 - [Project plan and requirements](doc/PROJECT_PLAN.md)
 - [Team responsibilities](doc/TEAM_RESPONSIBILITIES.md)
 - [Cuevo backend setup and migrations](backend/README.md)
+- [Backend security, operations, CI and load evidence](backend/docs/security-and-operations.md)
+- [Backend security, operations, CI and load evidence](backend/docs/security-and-operations.md)
 - [Project subject](en.subject.pdf)
 
 ## Backend foundation
@@ -94,6 +96,10 @@ permission and server push registration or delivery are not implemented. The
 development-only seed command now includes representative public/private rooms
 hosted by the persistent demo accounts; its behavior is documented in
 [development demo data](backend/docs/development-demo.md).
+Authenticated client-action ingestion and structured request audit logging are
+described in the [backend security and operations guide](backend/docs/security-and-operations.md).
+Authenticated client-action ingestion and structured request audit logging are
+described in the [backend security and operations guide](backend/docs/security-and-operations.md).
 
 ## Checks
 

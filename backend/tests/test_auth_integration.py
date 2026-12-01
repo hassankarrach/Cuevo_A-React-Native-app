@@ -1,11 +1,14 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+import logging
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.actions.models import ClientActionLog
 from app.auth.email import AuthEmail, EmailDeliveryError, InMemoryEmailDelivery
 from app.auth.models import (
     Account,
@@ -647,3 +650,110 @@ def test_database_stores_only_password_and_token_digests(auth_api) -> None:
         assert session is not None and token is not None
         assert tokens["accessToken"] not in session.access_token_digest
         assert tokens["refreshToken"] not in token.token_digest
+
+
+def test_client_action_ingestion_derives_actor_and_request_id_and_bounds_data(
+    auth_api, caplog
+) -> None:
+    client, _app, delivery, engine = auth_api
+    verify_registered(client, delivery)
+    access_token = login(client)["accessToken"]
+    request_id = "123e4567-e89b-12d3-a456-426614174000"
+    caplog.clear()
+    caplog.set_level(logging.INFO, logger="cuevo.audit")
+
+    response = client.post(
+        "/api/v1/actions",
+        headers={
+            **bearer(access_token),
+            "X-Request-ID": request_id,
+            "X-Client-Platform": "ios",
+            "X-Client-Device": "iPhone 17",
+            "X-Client-App-Version": "1.2.3(45)",
+        },
+        json={
+            "actionName": "playlist.add_entries",
+            "platform": "ios",
+            "deviceModel": "iPhone 17",
+            "appVersion": "1.2.3(45)",
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    with Session(engine) as db:
+        event = db.get(ClientActionLog, UUID(response.json()["eventId"]))
+        account = db.scalar(select(Account).where(Account.email == "person@example.com"))
+        assert event is not None and account is not None
+        assert event.actor_account_id == account.id
+        assert event.action_name == "playlist.add_entries"
+        assert event.client_platform == "ios"
+        assert event.client_device == "iPhone 17"
+        assert event.client_app_version == "1.2.3(45)"
+        assert event.created_at is not None
+    audit_record = next(
+        record for record in caplog.records if record.getMessage().startswith("http_request ")
+    )
+    assert audit_record.actor_id == str(account.id)
+    assert audit_record.request_id == request_id
+    assert event.request_id == UUID(audit_record.server_request_id)
+    assert audit_record.action == "POST /api/v1/actions"
+    assert audit_record.client_platform == "ios"
+    assert audit_record.client_device == "iPhone 17"
+    assert audit_record.client_app_version == "1.2.3(45)"
+    assert access_token not in caplog.text
+
+    rejected = client.post(
+        "/api/v1/actions",
+        headers=bearer(access_token),
+        json={
+            "actionName": "auth.login",
+            "platform": "ios",
+            "deviceModel": "iPhone",
+            "appVersion": "1.2.3",
+            "password": "do-not-log-this-password",
+            "refreshToken": "do-not-log-this-refresh-token",
+            "providerToken": "do-not-log-this-provider-token",
+        },
+    )
+    assert rejected.status_code == 422
+    assert "do-not-log-this-password" not in rejected.text
+    assert "do-not-log-this-refresh-token" not in rejected.text
+    assert "do-not-log-this-provider-token" not in rejected.text
+    assert "do-not-log-this-password" not in caplog.text
+    assert "do-not-log-this-refresh-token" not in caplog.text
+    assert "do-not-log-this-provider-token" not in caplog.text
+
+    oversized = client.post(
+        "/api/v1/actions",
+        headers={**bearer(access_token), "Content-Type": "application/json"},
+        content=b"x" * 2048,
+    )
+    assert oversized.status_code == 413
+    assert oversized.json()["error"]["requestId"] == oversized.headers["X-Request-ID"]
+
+
+def test_client_action_rate_limit_is_atomic_for_concurrent_requests(auth_api) -> None:
+    client, app, delivery, _engine = auth_api
+    verify_registered(client, delivery)
+    access_token = login(client)["accessToken"]
+    app.state.settings.client_action_rate_limit_account_minute = 1
+    payload = {
+        "actionName": "app.launch",
+        "platform": "android",
+        "deviceModel": "Pixel 9",
+        "appVersion": "1.2.3",
+    }
+
+    def ingest_once() -> int:
+        with TestClient(app, raise_server_exceptions=False) as concurrent_client:
+            response = concurrent_client.post(
+                "/api/v1/actions",
+                headers=bearer(access_token),
+                json=payload,
+            )
+            return response.status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        statuses = list(pool.map(lambda _index: ingest_once(), range(2)))
+
+    assert sorted(statuses) == [201, 429]

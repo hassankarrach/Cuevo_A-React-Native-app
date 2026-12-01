@@ -140,6 +140,8 @@ def test_production_settings_require_an_approved_email_adapter() -> None:
         ("google-link-ip-15m", 10),
         ("google-unlink-account-15m", 5),
         ("google-unlink-ip-15m", 10),
+        ("client-action-account-minute", 120),
+        ("client-action-ip-minute", 1200),
     ],
 )
 def test_auth_rate_limits_default_to_fixed_policy(name: str, expected: int) -> None:
@@ -186,7 +188,7 @@ def test_production_auth_rate_limit_override_is_rejected(
     monkeypatch.setenv("AUTH_RATE_LIMIT_LOGIN_EMAIL_15M", "100")
     with pytest.raises(
         ValidationError,
-        match="Authentication rate limits cannot be overridden in production",
+        match="Authentication and client-action rate limits cannot be overridden in production",
     ):
         Settings(
             environment="production",
@@ -196,12 +198,12 @@ def test_production_auth_rate_limit_override_is_rejected(
         )
 
 
-def test_auth_rate_limit_names_are_complete_and_known() -> None:
+def test_rate_limit_names_are_complete_and_known() -> None:
     settings = Settings(
         database_url=DEVELOPMENT_DATABASE_URL,
         auth_secret_key=AUTH_SECRET_KEY,
         _env_file=None,
     )
-    assert len(AUTH_RATE_LIMIT_FIELDS) == 21
+    assert len(AUTH_RATE_LIMIT_FIELDS) == 23
     with pytest.raises(ValueError, match="Unknown authentication rate limit"):
         settings.auth_rate_limit("unknown")

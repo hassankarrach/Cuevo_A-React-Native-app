@@ -31,6 +31,8 @@ AUTH_RATE_LIMIT_FIELDS = {
     "google-link-ip-15m": "auth_rate_limit_google_link_ip_15m",
     "google-unlink-account-15m": "auth_rate_limit_google_unlink_account_15m",
     "google-unlink-ip-15m": "auth_rate_limit_google_unlink_ip_15m",
+    "client-action-account-minute": "client_action_rate_limit_account_minute",
+    "client-action-ip-minute": "client_action_rate_limit_ip_minute",
 }
 
 
@@ -67,6 +69,8 @@ class Settings(BaseSettings):
     auth_rate_limit_google_link_ip_15m: int = Field(default=10, ge=1, le=1000)
     auth_rate_limit_google_unlink_account_15m: int = Field(default=5, ge=1, le=1000)
     auth_rate_limit_google_unlink_ip_15m: int = Field(default=10, ge=1, le=1000)
+    client_action_rate_limit_account_minute: int = Field(default=120, ge=1, le=1000)
+    client_action_rate_limit_ip_minute: int = Field(default=1200, ge=1, le=10000)
 
     model_config = SettingsConfigDict(
         env_file=BACKEND_DIR / ".env",
@@ -121,7 +125,7 @@ class Settings(BaseSettings):
             ]
             if changed_limits:
                 raise ValueError(
-                    "Authentication rate limits cannot be overridden in production"
+                    "Authentication and client-action rate limits cannot be overridden in production"
                 )
             raise ValueError(
                 "Production email delivery is not configured; approve a delivery adapter"
