@@ -4,7 +4,7 @@ Cuevo combines **cue/queue + vote**: people choose what plays next and build pla
 
 A React Native music app with live track voting and collaborative playlist editing.
 
-This two-person project is in the mobile UI and backend implementation stage. Illustrated welcome/introduction, account recovery and verification UI, Home, grouped universal search, dedicated song details, room discovery/search/filtering, local creation/join flows, queue voting/lifecycle, profiles, notifications, playlist editing, Settings and Help are built. Private-room/invitation and location/time voting-policy UI remain unfinished. The backend implements email/password account lifecycle, PostgreSQL session state, profile/friendship APIs, durable in-app notifications, a public metadata catalog/search contract, the collaborative playlist editor, room lifecycle/access, and atomic queue suggestions/voting with revisioned WebSocket invalidations. Mobile API wiring, OS push delivery, host audio playback and production email delivery are not implemented. Plus offer/payment/review UI and session-only saved-card summaries are available; no real payment is processed. See [UI progress](doc/UI_PROGRESS.md) for the current inventory.
+This two-person project is in the mobile UI and backend implementation stage. Illustrated welcome/introduction, account recovery and verification UI, Home, grouped universal search, dedicated song details, room discovery/search/filtering, local creation/join flows, queue voting/lifecycle, profiles, notifications, playlist editing, Settings and Help are built. Private-room/invitation and location/time voting-policy UI remain unfinished. The backend implements email/password account lifecycle, PostgreSQL session state, profile/friendship APIs, durable in-app notifications, a public metadata catalog/search contract, the collaborative playlist editor, room lifecycle/access, atomic queue suggestions/voting with revisioned WebSocket invalidations, and a provider-neutral host playback state contract. Mobile API wiring, provider audio playback, OS push delivery and production email delivery are not implemented. Plus offer/payment/review UI and session-only saved-card summaries are available; no real payment is processed. See [UI progress](doc/UI_PROGRESS.md) for the current inventory.
 
 ## Development
 
@@ -43,6 +43,7 @@ Mac setup is complete; the current UI has been previewed in Expo Go on the iPhon
 - [Playlist and realtime API contract](backend/docs/playlists.md)
 - [Room lifecycle and access contract](backend/docs/rooms.md)
 - [Music Track Vote queue and voting contract](backend/docs/voting.md)
+- [Host-authoritative playback coordination contract](backend/docs/playback.md)
 - [Project plan and requirements](doc/PROJECT_PLAN.md)
 - [Team responsibilities](doc/TEAM_RESPONSIBILITIES.md)
 - [Cuevo backend setup and migrations](backend/README.md)
@@ -79,6 +80,10 @@ queue suggestions and voting are documented in the
 [voting contract](backend/docs/voting.md). Room visibility is separate from
 vote eligibility; licensed invitee-only voting and location/time policies
 remain unavailable pending their policy/evidence gates.
+The [playback contract](backend/docs/playback.md) documents host-authorized,
+versioned state transitions and realtime invalidations. Provider/SDK selection,
+playable IDs, mobile wiring, and real-phone playback proof remain open under
+D-08; no synchronized participant audio is implemented.
 The current mobile playlist create screen defaults to private and must be
 corrected to public/everyone when client integration resumes. The song catalog
 routes are implemented and documented separately.

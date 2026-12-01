@@ -38,6 +38,11 @@ from app.rooms.models import (
 )
 from app.rooms.realtime import RoomEventHub, RoomSubscription, closed_signal
 from app.rooms.schemas import (
+    PlaybackAcknowledgement,
+    PlaybackCompletion,
+    PlaybackMutation,
+    PlaybackSeek,
+    PlaybackSnapshot,
     QueueMutation,
     QueueSnapshot,
     QueueSuggestionCreate,
@@ -56,6 +61,15 @@ from app.rooms.schemas import (
     RoomMutation,
     RoomResponse,
     RoomUpdate,
+)
+from app.rooms.playback import (
+    advance as advance_playback,
+    check_operation as check_playback_operation,
+    current_entry as current_playback_entry,
+    next_entry as next_playback_entry,
+    record_operation as record_playback_operation,
+    require_host as require_playback_host,
+    snapshot as playback_snapshot,
 )
 from app.rooms.service import (
     active_join_code,
@@ -395,6 +409,383 @@ def get_room_queue(
 ) -> QueueSnapshot:
     room = require_room_read(db, room_id, principal.account.id)
     return queue_snapshot(db, room, principal.account.id)
+
+
+def _begin_playback_operation(
+    db: Session,
+    room: Room,
+    *,
+    actor_id: UUID,
+    operation_id: UUID,
+    expected_revision: str,
+    kind: str,
+    data: dict[str, object],
+) -> tuple[str, PlaybackSnapshot | None]:
+    fingerprint = request_fingerprint(kind, data)
+    previous = check_playback_operation(
+        db,
+        room,
+        actor_id=actor_id,
+        operation_id=operation_id,
+        fingerprint=fingerprint,
+    )
+    if previous is not None:
+        response = playback_snapshot(db, room)
+        db.commit()
+        return previous.request_fingerprint, response
+    assert_expected_revision(room, expected_revision)
+    return fingerprint, None
+
+
+def _finish_playback_operation(
+    request: Request,
+    db: Session,
+    room: Room,
+    *,
+    actor_id: UUID,
+    operation_id: UUID,
+    fingerprint: str,
+) -> PlaybackSnapshot:
+    record_playback_operation(
+        db,
+        room,
+        actor_id=actor_id,
+        operation_id=operation_id,
+        fingerprint=fingerprint,
+    )
+    event = add_event(
+        db,
+        room,
+        actor_id=actor_id,
+        operation_id=operation_id,
+        event_type="room.playback.updated",
+        payload={"change": "playback"},
+    )
+    response = playback_snapshot(db, room)
+    _commit_and_emit(request, db, room.id, event)
+    return response
+
+
+def _require_current_playback(
+    db: Session, room: Room
+) -> QueueEntry:
+    current = current_playback_entry(db, room)
+    if current is None:
+        raise APIError(409, "NO_CURRENT_TRACK", "There is no current track.")
+    return current
+
+
+def _playback_position_now(db: Session, room: Room) -> int:
+    return playback_snapshot(db, room).position_ms
+
+
+@router.get("/{roomId}/playback", response_model=PlaybackSnapshot)
+def get_room_playback(
+    room_id: UUID = Path(alias="roomId"),
+    principal: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
+) -> PlaybackSnapshot:
+    room = require_room_read(db, room_id, principal.account.id)
+    return playback_snapshot(db, room)
+
+
+@router.post("/{roomId}/playback/play", response_model=PlaybackSnapshot)
+def play_room_track(
+    body: PlaybackMutation,
+    request: Request,
+    room_id: UUID = Path(alias="roomId"),
+    principal: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
+) -> PlaybackSnapshot:
+    room = require_active_room(db, room_id, principal.account.id)
+    require_playback_host(room, principal.account.id)
+    fingerprint, replay = _begin_playback_operation(
+        db,
+        room,
+        actor_id=principal.account.id,
+        operation_id=body.operation_id,
+        expected_revision=body.expected_revision,
+        kind="room.playback.play",
+        data=body.model_dump(mode="json", by_alias=True),
+    )
+    if replay is not None:
+        return replay
+    if room.playback_status == "ended":
+        raise APIError(409, "PLAYBACK_ENDED", "Playback has ended and cannot be restarted.")
+    if room.playback_status == "playing":
+        raise APIError(409, "PLAYBACK_ALREADY_PLAYING", "Playback is already active.")
+    if room.playback_status == "starting":
+        raise APIError(409, "PLAYBACK_START_PENDING", "A playback start is awaiting host acknowledgment.")
+    current = current_playback_entry(db, room)
+    if current is None:
+        current = next_playback_entry(db, room)
+        if current is None:
+            raise APIError(409, "QUEUE_EMPTY", "There are no queued tracks to play.")
+        current.status = "current"
+    resume_position = (
+        room.playback_position_ms if room.playback_status == "paused" else 0
+    )
+    room.playback_status = "starting"
+    room.playback_position_ms = resume_position
+    room.playback_updated_at = utc_now()
+    room.playback_transition_id = uuid4()
+    room.playback_error_code = None
+    return _finish_playback_operation(
+        request, db, room, actor_id=principal.account.id,
+        operation_id=body.operation_id, fingerprint=fingerprint,
+    )
+
+
+@router.post("/{roomId}/playback/pause", response_model=PlaybackSnapshot)
+def pause_room_track(
+    body: PlaybackMutation,
+    request: Request,
+    room_id: UUID = Path(alias="roomId"),
+    principal: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
+) -> PlaybackSnapshot:
+    room = require_active_room(db, room_id, principal.account.id)
+    require_playback_host(room, principal.account.id)
+    fingerprint, replay = _begin_playback_operation(
+        db, room, actor_id=principal.account.id, operation_id=body.operation_id,
+        expected_revision=body.expected_revision, kind="room.playback.pause",
+        data=body.model_dump(mode="json", by_alias=True),
+    )
+    if replay is not None:
+        return replay
+    _require_current_playback(db, room)
+    if room.playback_status not in {"playing", "starting"}:
+        raise APIError(409, "PLAYBACK_NOT_ACTIVE", "Playback is not active.")
+    room.playback_position_ms = _playback_position_now(db, room)
+    room.playback_status = "paused"
+    room.playback_updated_at = utc_now()
+    room.playback_transition_id = uuid4()
+    room.playback_error_code = None
+    return _finish_playback_operation(
+        request, db, room, actor_id=principal.account.id,
+        operation_id=body.operation_id, fingerprint=fingerprint,
+    )
+
+
+@router.post("/{roomId}/playback/seek", response_model=PlaybackSnapshot)
+def seek_room_track(
+    body: PlaybackSeek,
+    request: Request,
+    room_id: UUID = Path(alias="roomId"),
+    principal: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
+) -> PlaybackSnapshot:
+    room = require_active_room(db, room_id, principal.account.id)
+    require_playback_host(room, principal.account.id)
+    fingerprint, replay = _begin_playback_operation(
+        db, room, actor_id=principal.account.id, operation_id=body.operation_id,
+        expected_revision=body.expected_revision, kind="room.playback.seek",
+        data=body.model_dump(mode="json", by_alias=True),
+    )
+    if replay is not None:
+        return replay
+    current = _require_current_playback(db, room)
+    if room.playback_status not in {"playing", "paused"}:
+        raise APIError(409, "PLAYBACK_NOT_SEEKABLE", "The current playback state cannot be seeked.")
+    song = db.get(Song, current.song_id)
+    if song is None or body.position_ms > song.duration_ms:
+        raise APIError(422, "INVALID_POSITION", "The position exceeds the current track duration.")
+    room.playback_position_ms = body.position_ms
+    room.playback_updated_at = utc_now()
+    return _finish_playback_operation(
+        request, db, room, actor_id=principal.account.id,
+        operation_id=body.operation_id, fingerprint=fingerprint,
+    )
+
+
+def _advance_host_playback(
+    request: Request,
+    db: Session,
+    room: Room,
+    *,
+    principal: Principal,
+    body: PlaybackMutation,
+    kind: str,
+    data: dict[str, object],
+    current_status: str,
+) -> PlaybackSnapshot:
+    require_playback_host(room, principal.account.id)
+    fingerprint, replay = _begin_playback_operation(
+        db, room, actor_id=principal.account.id, operation_id=body.operation_id,
+        expected_revision=body.expected_revision, kind=kind, data=data,
+    )
+    if replay is not None:
+        return replay
+    if room.playback_status == "ended":
+        raise APIError(409, "PLAYBACK_ENDED", "Playback has ended and cannot be restarted.")
+    _require_current_playback(db, room)
+    if room.playback_status not in {"starting", "playing", "paused", "error"}:
+        raise APIError(409, "PLAYBACK_NOT_ACTIVE", "There is no active track to advance.")
+    advance_playback(db, room, previous_status=current_status)
+    return _finish_playback_operation(
+        request, db, room, actor_id=principal.account.id,
+        operation_id=body.operation_id, fingerprint=fingerprint,
+    )
+
+
+@router.post("/{roomId}/playback/skip", response_model=PlaybackSnapshot)
+def skip_room_track(
+    body: PlaybackMutation,
+    request: Request,
+    room_id: UUID = Path(alias="roomId"),
+    principal: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
+) -> PlaybackSnapshot:
+    room = require_active_room(db, room_id, principal.account.id)
+    return _advance_host_playback(
+        request, db, room, principal=principal, body=body,
+        kind="room.playback.skip",
+        data=body.model_dump(mode="json", by_alias=True), current_status="played",
+    )
+
+
+@router.post("/{roomId}/playback/complete", response_model=PlaybackSnapshot)
+def complete_room_track(
+    body: PlaybackCompletion,
+    request: Request,
+    room_id: UUID = Path(alias="roomId"),
+    principal: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
+) -> PlaybackSnapshot:
+    room = require_active_room(db, room_id, principal.account.id)
+    require_playback_host(room, principal.account.id)
+    data = body.model_dump(mode="json", by_alias=True)
+    fingerprint, replay = _begin_playback_operation(
+        db, room, actor_id=principal.account.id, operation_id=body.operation_id,
+        expected_revision=body.expected_revision, kind="room.playback.complete", data=data,
+    )
+    if replay is not None:
+        return replay
+    current = _require_current_playback(db, room)
+    if (
+        room.playback_status != "playing"
+        or current.id != body.entry_id
+        or room.playback_transition_id != body.transition_id
+    ):
+        raise APIError(409, "STALE_TRANSITION", "The completion does not match the current playback transition.")
+    advance_playback(db, room)
+    return _finish_playback_operation(
+        request, db, room, actor_id=principal.account.id,
+        operation_id=body.operation_id, fingerprint=fingerprint,
+    )
+
+
+@router.post("/{roomId}/playback/acknowledge", response_model=PlaybackSnapshot)
+def acknowledge_room_playback(
+    body: PlaybackAcknowledgement,
+    request: Request,
+    room_id: UUID = Path(alias="roomId"),
+    principal: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
+) -> PlaybackSnapshot:
+    room = require_active_room(db, room_id, principal.account.id)
+    require_playback_host(room, principal.account.id)
+    data = body.model_dump(mode="json", by_alias=True)
+    fingerprint, replay = _begin_playback_operation(
+        db, room, actor_id=principal.account.id, operation_id=body.operation_id,
+        expected_revision=body.expected_revision, kind="room.playback.acknowledge",
+        data=data,
+    )
+    if replay is not None:
+        return replay
+    _require_current_playback(db, room)
+    if (
+        room.playback_status != "starting"
+        or room.playback_transition_id != body.transition_id
+    ):
+        raise APIError(409, "STALE_TRANSITION", "The acknowledgment does not match the pending playback transition.")
+    room.playback_status = "playing" if body.result == "started" else "error"
+    room.playback_updated_at = utc_now()
+    room.playback_error_code = body.failure_code if body.result == "failed" else None
+    if body.result == "failed":
+        room.playback_transition_id = None
+    return _finish_playback_operation(
+        request, db, room, actor_id=principal.account.id,
+        operation_id=body.operation_id, fingerprint=fingerprint,
+    )
+
+
+@router.post("/{roomId}/playback/remove/{entryId}", response_model=PlaybackSnapshot)
+def remove_playback_entry(
+    body: PlaybackMutation,
+    request: Request,
+    room_id: UUID = Path(alias="roomId"),
+    entry_id: UUID = Path(alias="entryId"),
+    principal: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
+) -> PlaybackSnapshot:
+    room = require_active_room(db, room_id, principal.account.id)
+    require_playback_host(room, principal.account.id)
+    data = body.model_dump(mode="json", by_alias=True) | {"entryId": str(entry_id)}
+    fingerprint, replay = _begin_playback_operation(
+        db, room, actor_id=principal.account.id, operation_id=body.operation_id,
+        expected_revision=body.expected_revision, kind="room.playback.remove",
+        data=data,
+    )
+    if replay is not None:
+        return replay
+    entry = db.scalar(
+        select(QueueEntry)
+        .where(QueueEntry.room_id == room.id, QueueEntry.id == entry_id)
+        .with_for_update()
+    )
+    if entry is None:
+        raise not_found()
+    if entry.status == "current":
+        entry.status = "removed"
+        db.flush()
+        if room.playback_status != "ended":
+            following = next_playback_entry(db, room)
+            if following is not None:
+                following.status = "current"
+            room.playback_status = "starting" if following is not None else "idle"
+            room.playback_position_ms = 0
+            room.playback_updated_at = utc_now()
+            room.playback_transition_id = uuid4() if following is not None else None
+            room.playback_error_code = None
+    elif entry.status == "upcoming":
+        entry.status = "removed"
+    else:
+        raise APIError(409, "QUEUE_ENTRY_NOT_UPCOMING", "Only current or upcoming entries can be removed.")
+    return _finish_playback_operation(
+        request, db, room, actor_id=principal.account.id,
+        operation_id=body.operation_id, fingerprint=fingerprint,
+    )
+
+
+@router.post("/{roomId}/playback/end", response_model=PlaybackSnapshot)
+def end_room_playback(
+    body: PlaybackMutation,
+    request: Request,
+    room_id: UUID = Path(alias="roomId"),
+    principal: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
+) -> PlaybackSnapshot:
+    room = require_active_room(db, room_id, principal.account.id)
+    require_playback_host(room, principal.account.id)
+    fingerprint, replay = _begin_playback_operation(
+        db, room, actor_id=principal.account.id, operation_id=body.operation_id,
+        expected_revision=body.expected_revision, kind="room.playback.end",
+        data=body.model_dump(mode="json", by_alias=True),
+    )
+    if replay is not None:
+        return replay
+    if room.playback_status == "ended":
+        raise APIError(409, "PLAYBACK_ENDED", "Playback has already ended.")
+    room.playback_position_ms = _playback_position_now(db, room)
+    room.playback_status = "ended"
+    room.playback_updated_at = utc_now()
+    room.playback_transition_id = None
+    room.playback_error_code = None
+    return _finish_playback_operation(
+        request, db, room, actor_id=principal.account.id,
+        operation_id=body.operation_id, fingerprint=fingerprint,
+    )
 
 
 @router.post("/{roomId}/queue/suggestions", response_model=QueueSnapshot)
@@ -789,6 +1180,11 @@ def end_room(
     if room.host_account_id != principal.account.id:
         raise APIError(403, "FORBIDDEN", "Only the room host may end this room.")
     assert_expected_revision(room, body.expected_revision)
+    room.playback_position_ms = _playback_position_now(db, room)
+    room.playback_status = "ended"
+    room.playback_updated_at = utc_now()
+    room.playback_transition_id = None
+    room.playback_error_code = None
     room.status = "ended"
     room.ended_at = utc_now()
     event = add_event(

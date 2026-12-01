@@ -144,7 +144,8 @@ migration. See [development demo data](./development-demo.md).
 
 ## Not included
 
-This room-lifecycle contract does not implement host playback controls, mobile
-API wiring, location/time eligibility, trusted GPS evidence, BLE room lookup,
-or OS push delivery. Queue suggestions and votes are specified in
-[voting.md](./voting.md); actual playback remains F10.
+Host-authoritative playback state and controls are specified in
+[playback.md](./playback.md). Room ending commits playback `ended` state in the
+same room revision/event; room end remains terminal. Provider audio playback,
+mobile API wiring, location/time eligibility, trusted GPS evidence, BLE room
+lookup, and OS push delivery are not implemented.

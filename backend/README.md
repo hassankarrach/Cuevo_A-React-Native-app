@@ -114,6 +114,12 @@ cutoff boundaries are specified in the
 [voting contract](docs/voting.md). Public/everyone and private accepted-invite
 access follow F08; invitee-only voting remains blocked pending a distinct
 room-policy license, and location/time voting remains unresolved under D-06.
+Host-authorized playback commands, shared revisioned snapshots, idempotent
+completion and committed realtime invalidations are implemented as a
+provider-neutral state contract; see the
+[playback contract](docs/playback.md). No provider SDK, playable catalog ID,
+mobile integration, or real-device audio proof is included, so playback is not
+end-to-end complete under D-08.
 See the [API contract](docs/api-contract.md) for the shared envelope and
 remaining approval boundaries. The [playlist and realtime contract](docs/playlists.md)
 documents CRUD/search, policy and invitation authorization, revisioned

@@ -5,8 +5,11 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.websockets import WebSocketDisconnect
 
 from app.auth.email import InMemoryEmailDelivery
+from app.auth.models import AuthSession
+from app.auth.security import keyed_digest, utc_now
 from app.catalog.importer import seed_demo_catalog
 from app.catalog.models import Song
 from app.core.config import get_settings
@@ -126,6 +129,27 @@ def _vote(
             "value": value,
             "expectedRevision": revision,
             "operationId": str(operation_id or uuid4()),
+        },
+    )
+
+
+def _playback_command(
+    client: TestClient,
+    room_id: str,
+    headers: dict[str, str],
+    command: str,
+    revision: str,
+    *,
+    operation_id: UUID | None = None,
+    **fields,
+):
+    return client.post(
+        f"/api/v1/rooms/{room_id}/playback/{command}",
+        headers=headers,
+        json={
+            "expectedRevision": revision,
+            "operationId": str(operation_id or uuid4()),
+            **fields,
         },
     )
 
@@ -681,3 +705,385 @@ def test_queue_websocket_publishes_committed_invalidation_and_resync(queue_api):
         resync = websocket.receive_json()
         assert resync["type"] == "room.resync_required"
         assert resync["revision"] == "3"
+
+
+def test_host_playback_commands_empty_queue_and_failure_ack(queue_api):
+    client, delivery, engine, _app = queue_api
+    _host_id, host_headers = _create_user(
+        client, delivery, "playback-host-controls@example.com"
+    )
+    _participant_id, participant_headers = _create_user(
+        client, delivery, "playback-participant-controls@example.com"
+    )
+    room = _create_room(client, host_headers)
+    room_id = room["id"]
+
+    idle = client.get(
+        f"/api/v1/rooms/{room_id}/playback", headers=participant_headers
+    )
+    assert idle.status_code == 200
+    assert idle.json()["status"] == "idle"
+    assert idle.json()["currentEntryId"] is None
+    empty_play = _playback_command(client, room_id, host_headers, "play", "1")
+    assert empty_play.status_code == 409
+    assert empty_play.json()["error"]["code"] == "QUEUE_EMPTY"
+
+    songs = _song_ids(engine)
+    suggested = _suggest(client, room_id, participant_headers, songs[0], "1")
+    assert suggested.status_code == 200
+    entry_id = suggested.json()["items"][0]["id"]
+    denied = _playback_command(client, room_id, participant_headers, "play", "2")
+    assert denied.status_code == 403
+    assert denied.json()["error"]["code"] == "FORBIDDEN"
+    stale = _playback_command(client, room_id, host_headers, "play", "1")
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "REVISION_CONFLICT"
+
+    started = _playback_command(client, room_id, host_headers, "play", "2")
+    assert started.status_code == 200, started.text
+    assert started.json()["status"] == "starting"
+    assert started.json()["currentEntryId"] == entry_id
+    transition_id = started.json()["transitionId"]
+    failed = _playback_command(
+        client,
+        room_id,
+        host_headers,
+        "acknowledge",
+        started.json()["revision"],
+        transitionId=transition_id,
+        result="failed",
+        failureCode="DEVICE_UNAVAILABLE",
+    )
+    assert failed.status_code == 200, failed.text
+    assert failed.json()["status"] == "error"
+    assert failed.json()["failureCode"] == "DEVICE_UNAVAILABLE"
+    assert failed.json()["currentEntryId"] == entry_id
+
+    retry_start = _playback_command(
+        client, room_id, host_headers, "play", failed.json()["revision"]
+    )
+    assert retry_start.status_code == 200, retry_start.text
+    assert retry_start.json()["status"] == "starting"
+    assert retry_start.json()["transitionId"] != transition_id
+    confirmed = _playback_command(
+        client,
+        room_id,
+        host_headers,
+        "acknowledge",
+        retry_start.json()["revision"],
+        transitionId=retry_start.json()["transitionId"],
+        result="started",
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["status"] == "playing"
+    with Session(engine) as db:
+        song_duration = db.scalar(
+            select(Song.duration_ms).where(Song.id == songs[0])
+        )
+    assert song_duration is not None
+    invalid_seek = _playback_command(
+        client,
+        room_id,
+        host_headers,
+        "seek",
+        confirmed.json()["revision"],
+        positionMs=song_duration + 1,
+    )
+    assert invalid_seek.status_code == 422
+    assert invalid_seek.json()["error"]["code"] == "INVALID_POSITION"
+    seek = _playback_command(
+        client,
+        room_id,
+        host_headers,
+        "seek",
+        confirmed.json()["revision"],
+        positionMs=1500,
+    )
+    assert seek.status_code == 200, seek.text
+    assert 1500 <= seek.json()["positionMs"] < 2000
+    paused = _playback_command(
+        client, room_id, host_headers, "pause", seek.json()["revision"]
+    )
+    assert paused.status_code == 200, paused.text
+    assert paused.json()["status"] == "paused"
+    resume_start = _playback_command(
+        client, room_id, host_headers, "play", paused.json()["revision"]
+    )
+    assert resume_start.status_code == 200, resume_start.text
+    assert resume_start.json()["positionMs"] >= paused.json()["positionMs"]
+    resumed = _playback_command(
+        client,
+        room_id,
+        host_headers,
+        "acknowledge",
+        resume_start.json()["revision"],
+        transitionId=resume_start.json()["transitionId"],
+        result="started",
+    )
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()["status"] == "playing"
+    assert resumed.json()["positionMs"] >= paused.json()["positionMs"]
+    denied_remove = client.post(
+        f"/api/v1/rooms/{room_id}/playback/remove/{entry_id}",
+        headers=participant_headers,
+        json={
+            "expectedRevision": resumed.json()["revision"],
+            "operationId": str(uuid4()),
+        },
+    )
+    assert denied_remove.status_code == 403
+    removed = client.post(
+        f"/api/v1/rooms/{room_id}/playback/remove/{entry_id}",
+        headers=host_headers,
+        json={
+            "expectedRevision": resumed.json()["revision"],
+            "operationId": str(uuid4()),
+        },
+    )
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["status"] == "idle"
+    assert removed.json()["currentEntryId"] is None
+
+
+def test_duplicate_completion_and_concurrent_skip_advance_once(queue_api):
+    client, delivery, engine, app = queue_api
+    _host_id, host_headers = _create_user(
+        client, delivery, "playback-completion-host@example.com"
+    )
+    room = _create_room(client, host_headers)
+    room_id = room["id"]
+    songs = _song_ids(engine)
+    _suggest(client, room_id, host_headers, songs[0], "1")
+    _suggest(client, room_id, host_headers, songs[1], "2")
+    start = _playback_command(client, room_id, host_headers, "play", "3")
+    ack = _playback_command(
+        client,
+        room_id,
+        host_headers,
+        "acknowledge",
+        start.json()["revision"],
+        transitionId=start.json()["transitionId"],
+        result="started",
+    )
+    completion_id = uuid4()
+    completion_fields = {
+        "entryId": ack.json()["currentEntryId"],
+        "transitionId": ack.json()["transitionId"],
+    }
+    complete = _playback_command(
+        client,
+        room_id,
+        host_headers,
+        "complete",
+        ack.json()["revision"],
+        operation_id=completion_id,
+        **completion_fields,
+    )
+    assert complete.status_code == 200, complete.text
+    retry = _playback_command(
+        client,
+        room_id,
+        host_headers,
+        "complete",
+        ack.json()["revision"],
+        operation_id=completion_id,
+        **completion_fields,
+    )
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["revision"] == complete.json()["revision"]
+    assert retry.json()["currentEntryId"] != completion_fields["entryId"]
+    stale_completion = _playback_command(
+        client,
+        room_id,
+        host_headers,
+        "complete",
+        complete.json()["revision"],
+        **completion_fields,
+    )
+    assert stale_completion.status_code == 409
+    assert stale_completion.json()["error"]["code"] == "STALE_TRANSITION"
+
+    second_room = _create_room(client, host_headers, name="Concurrent playback")
+    second_room_id = second_room["id"]
+    _suggest(client, second_room_id, host_headers, songs[0], "1")
+    _suggest(client, second_room_id, host_headers, songs[1], "2")
+    second_start = _playback_command(
+        client, second_room_id, host_headers, "play", "3"
+    )
+    second_ack = _playback_command(
+        client,
+        second_room_id,
+        host_headers,
+        "acknowledge",
+        second_start.json()["revision"],
+        transitionId=second_start.json()["transitionId"],
+        result="started",
+    )
+    current_revision = second_ack.json()["revision"]
+    complete_request = {
+        "expectedRevision": current_revision,
+        "operationId": str(uuid4()),
+        "entryId": second_ack.json()["currentEntryId"],
+        "transitionId": second_ack.json()["transitionId"],
+    }
+    skip_request = {
+        "expectedRevision": current_revision,
+        "operationId": str(uuid4()),
+    }
+
+    def send(command: str, payload: dict) -> tuple[int, dict]:
+        with TestClient(app, raise_server_exceptions=True) as concurrent_client:
+            response = concurrent_client.post(
+                f"/api/v1/rooms/{second_room_id}/playback/{command}",
+                headers=host_headers,
+                json=payload,
+            )
+        return response.status_code, response.json()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(
+            pool.map(
+                lambda item: send(*item),
+                [("complete", complete_request), ("skip", skip_request)],
+            )
+        )
+    assert sorted(status for status, _body in results) == [200, 409]
+    conflict = next(body for status, body in results if status == 409)
+    assert conflict["error"]["code"] == "REVISION_CONFLICT"
+    with Session(engine) as db:
+        entries = list(
+            db.scalars(
+                select(QueueEntry)
+                .where(QueueEntry.room_id == UUID(second_room_id))
+                .order_by(QueueEntry.insertion_order)
+            ).all()
+        )
+    assert [entry.status for entry in entries] == ["played", "current"]
+
+
+def test_ended_playback_and_ended_room_are_explicit(queue_api):
+    client, delivery, _engine, _app = queue_api
+    _host_id, host_headers = _create_user(
+        client, delivery, "playback-ended-host@example.com"
+    )
+    room = _create_room(client, host_headers)
+    ended_playback = _playback_command(
+        client, room["id"], host_headers, "end", "1"
+    )
+    assert ended_playback.status_code == 200
+    assert ended_playback.json()["status"] == "ended"
+    restart = _playback_command(
+        client, room["id"], host_headers, "play", ended_playback.json()["revision"]
+    )
+    assert restart.status_code == 409
+    assert restart.json()["error"]["code"] == "PLAYBACK_ENDED"
+
+    second_room = _create_room(client, host_headers, name="Ended room")
+    room_end = client.post(
+        f"/api/v1/rooms/{second_room['id']}/end",
+        headers=host_headers,
+        json={"expectedRevision": "1", "operationId": str(uuid4())},
+    )
+    assert room_end.status_code == 200
+    snapshot = client.get(
+        f"/api/v1/rooms/{second_room['id']}/playback", headers=host_headers
+    )
+    assert snapshot.status_code == 200
+    assert snapshot.json()["status"] == "ended"
+    rejected = _playback_command(
+        client, second_room["id"], host_headers, "play", "2"
+    )
+    assert rejected.status_code == 409
+    assert rejected.json()["error"]["code"] == "ROOM_ENDED"
+
+
+def test_playback_realtime_revision_order_and_host_session_revocation(queue_api):
+    client, delivery, engine, app = queue_api
+    host_id, host_headers = _create_user(
+        client, delivery, "playback-realtime-host@example.com"
+    )
+    second_login = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "playback-realtime-host@example.com",
+            "password": "queue-test-password",
+        },
+    )
+    assert second_login.status_code == 200
+    second_headers = {
+        "Authorization": f"Bearer {second_login.json()['accessToken']}"
+    }
+    room = _create_room(client, host_headers)
+    room_id = room["id"]
+    songs = _song_ids(engine)
+
+    with client.websocket_connect(
+        f"/api/v1/rooms/{room_id}/events?afterRevision=1",
+        headers=host_headers,
+    ) as websocket:
+        first = _suggest(client, room_id, host_headers, songs[0], "1")
+        assert first.status_code == 200
+        event_one = websocket.receive_json()
+        assert event_one["type"] == "room.queue.updated"
+        assert event_one["revision"] == "2"
+
+        second = _suggest(client, room_id, host_headers, songs[1], "2")
+        assert second.status_code == 200
+        event_two = websocket.receive_json()
+        assert event_two["type"] == "room.queue.updated"
+        assert event_two["revision"] == "3"
+
+        start = _playback_command(client, room_id, host_headers, "play", "3")
+        assert start.status_code == 200
+        event_three = websocket.receive_json()
+        assert event_three["type"] == "room.playback.updated"
+        assert event_three["revision"] == "4"
+        assert event_three["payload"] == {"change": "playback"}
+        start_snapshot = client.get(
+            f"/api/v1/rooms/{room_id}/playback", headers=second_headers
+        )
+        assert start_snapshot.status_code == 200
+        assert start_snapshot.json()["status"] == "starting"
+        assert start_snapshot.json()["revision"] == event_three["revision"]
+
+        acknowledged = _playback_command(
+            client,
+            room_id,
+            host_headers,
+            "acknowledge",
+            event_three["revision"],
+            transitionId=start.json()["transitionId"],
+            result="started",
+        )
+        assert acknowledged.status_code == 200
+        event_four = websocket.receive_json()
+        assert event_four["type"] == "room.playback.updated"
+        assert event_four["revision"] == "5"
+        playing_snapshot = client.get(
+            f"/api/v1/rooms/{room_id}/playback", headers=second_headers
+        )
+        assert playing_snapshot.status_code == 200
+        assert playing_snapshot.json()["status"] == "playing"
+        assert playing_snapshot.json()["revision"] == event_four["revision"]
+
+        access_token = host_headers["Authorization"].removeprefix("Bearer ")
+        digest = keyed_digest(get_settings(), "access-token", access_token)
+        with Session(engine) as db:
+            auth_session = db.scalar(
+                select(AuthSession).where(AuthSession.access_token_digest == digest)
+            )
+            assert auth_session is not None
+            auth_session.revoked_at = utc_now()
+            db.commit()
+
+        denied = client.get(
+            f"/api/v1/rooms/{room_id}/playback", headers=host_headers
+        )
+        assert denied.status_code == 401
+        assert denied.json()["error"]["code"] == "SESSION_REVOKED"
+        third = _suggest(client, room_id, second_headers, songs[2], "5")
+        assert third.status_code == 200
+        with pytest.raises(WebSocketDisconnect):
+            websocket.receive_json()
+
+    assert str(host_id) == room["hostAccountId"]

@@ -89,12 +89,15 @@ retention. A new migration adds stable queue-entry occurrences, unique
 per-entry votes, operation idempotency, and a queue sequence. Public/everyone
 and private accepted-invite access follow F08; invitee-only voting remains
 disabled until a separate room-policy entitlement is approved/implemented, and
-location/time eligibility remains unresolved under D-06. F10 playback and its
-real-device/provider proof are not included. Test and migration evidence is
-verified on Python 3.13.1 and isolated PostgreSQL 16: all 7 queue-specific
-integration tests and the full backend suite (155 passed) succeeded; a fresh
-upgrade through `0010_music_track_vote` succeeded and `alembic check` reported
-no schema drift. Pytest reported one existing Starlette deprecation warning.
+location/time eligibility remains unresolved under D-06. F10 now provides a
+provider-neutral host-authoritative state contract with room-locked commands,
+idempotent transitions, committed invalidations and integration coverage.
+Provider/SDK, playable IDs, host-failure and provider-completion decisions, plus
+real-device proof, remain open under D-08. On Python 3.13.1 and isolated
+PostgreSQL 16, the focused queue/playback integration tests passed (11 tests),
+the full backend suite passed (159 tests), and a fresh migration through
+`0011_host_playback_state` plus `alembic check` reported no schema drift.
+Pytest reported one existing Starlette deprecation warning.
 
 ## 2. Requirement inventory and traceability
 

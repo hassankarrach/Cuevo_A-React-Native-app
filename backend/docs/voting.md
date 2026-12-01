@@ -149,14 +149,15 @@ database transaction commits. On a revision gap, the room WebSocket sends
 `room.resync_required`; clients recover with the authorized room and queue
 snapshots.
 
-F10 playback is not implemented here. To prevent a vote/cutoff race, playback
-advancement must lock the same room row, verify the expected playback
-revision/transition, change the selected upcoming entry to current (and the
-previous current entry to played) in one transaction, and commit its event
-before publishing. Queue votes also lock that room row, so a vote is either
-committed before the cutoff or rejected after the entry becomes current.
-Actual provider playback, host controls and completion semantics remain
-unimplemented and require the separate F10 decisions and real-device proof.
+Host-authoritative playback state and controls are implemented separately in
+[playback.md](./playback.md). To prevent a vote/cutoff race, playback
+advancement locks the same room row, verifies the expected room revision and
+transition, changes the selected upcoming entry to current (and the previous
+current entry to played) in one transaction, and commits its event before
+publishing. Queue votes also lock that room row, so a vote is either committed
+before the cutoff or rejected after the entry becomes current. Provider audio,
+SDK-specific completion behavior and real-device proof remain unimplemented
+pending D-08.
 
 WebSocket fan-out remains process-local, as with the existing room service;
 multi-worker delivery requires a shared broker before it can be claimed.
