@@ -73,6 +73,29 @@ rules; do not enable request-body, authorization-header, query-string or
 unfiltered WebSocket-header logging. No production proxy/IP-forwarding trust
 configuration is approved yet.
 
+## Subscription entitlements
+
+`/api/v1/subscriptions/offers` exposes persisted Free and Plus (Demo) offers;
+authenticated `/me` and `/me/change` routes read or update account-level plan
+state. The switch is transactional and operation-ID idempotent. Free is
+default; Plus (Demo) enables only the optional `playlist_invited_edit`
+capability for 30 days, then returns to Free. Downgrade preserves playlist
+content and invitations but removes the invited-collaborator edit capability.
+All mandatory features remain available on Free, no arbitrary usage limit is
+enforced, and subscription state is independent of email verification,
+private-resource access, invitations, and room-vote eligibility.
+
+These are deterministic demonstration offers only. There is no payment
+collection, paid activation, provider SDK, webhook, or stored card data. The
+offer API publishes no price, currency, tax policy, or billing period. The
+playlist create and edit-policy mutation paths use server-derived capability
+checks; queued offline mutations are reauthorized against the current offer
+at replay time. Focused API coverage is in
+`tests/test_subscriptions_integration.py`; it verifies logout/login
+persistence, expiry, idempotency/concurrent retries, direct API enforcement,
+non-destructive downgrade, private-resource isolation, vote-policy
+separation, and replay after downgrade.
+
 Client actions are rate limited using database-backed atomic buckets: default
 120 events/account/minute and 1,200 events/IP/minute. Existing authentication
 rate limits, rotating refresh-token replay revocation, per-operation

@@ -120,6 +120,12 @@ provider-neutral state contract; see the
 [playback contract](docs/playback.md). No provider SDK, playable catalog ID,
 mobile integration, or real-device audio proof is included, so playback is not
 end-to-end complete under D-08.
+Persistent server-side Free/Plus demonstration switching is available under
+`/api/v1/subscriptions`. Plus only enables the optional invited-only playlist
+editing policy; no mandatory feature is paywalled, and no payment or paid
+activation is processed. Offers have no price/currency fields. See the
+[subscription contract](docs/subscriptions.md) for lifecycle, idempotency,
+expiry, replay authorization and exact response shapes.
 See the [API contract](docs/api-contract.md) for the shared envelope and
 remaining approval boundaries. The [playlist and realtime contract](docs/playlists.md)
 documents CRUD/search, policy and invitation authorization, revisioned

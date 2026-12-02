@@ -30,6 +30,11 @@ class Account(Base):
             "email_verified_at IS NULL OR email_verified_at >= created_at",
             name="ck_accounts_verified_at",
         ),
+        CheckConstraint(
+            "subscription_expires_at IS NULL OR "
+            "subscription_expires_at > subscription_effective_at",
+            name="ck_accounts_subscription_expiry",
+        ),
         UniqueConstraint("email", name="uq_accounts_email"),
     )
 
@@ -44,6 +49,15 @@ class Account(Base):
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    subscription_plan_id: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="free", server_default=text("'free'")
+    )
+    subscription_effective_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    subscription_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
 
     challenges: Mapped[list["AuthChallenge"]] = relationship(

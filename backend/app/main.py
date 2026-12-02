@@ -23,6 +23,7 @@ from app.playlists.routes import router as playlists_router
 from app.playlists.realtime import PlaylistEventHub
 from app.rooms.routes import router as rooms_router
 from app.rooms.realtime import RoomEventHub
+from app.subscriptions.routes import router as subscriptions_router
 from app.auth.email import EmailDelivery, SMTPEmailDelivery
 from app.auth.google import VerifiedGoogleIdentity, verify_google_id_token
 from app.core.config import Settings, get_settings
@@ -104,6 +105,7 @@ def create_app(
     app.include_router(catalog_router)
     app.include_router(playlists_router)
     app.include_router(rooms_router)
+    app.include_router(subscriptions_router)
     return app
 
 

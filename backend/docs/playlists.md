@@ -146,6 +146,41 @@ Stale revisions return `409 REVISION_CONFLICT` with a safe
 `details.currentRevision`; clients fetch the authorized snapshot and explicitly
 resolve/retry rather than replacing the full playlist.
 
+## Offline playlist replay
+
+The backend does not expose a separate offline-sync endpoint or delta feed.
+After reconnect, fetch the current authorized snapshot and replay queued edits
+through the existing add-entry and remove-entry routes. The initial offline
+write scope is adding/removing known catalog songs; do not queue reordering,
+live votes, or music downloads. Prefer one song per add operation so each
+acknowledgement supplies the exact revision for the next dependent operation.
+
+Each write uses a new UUID `operationId`, the current `expectedRevision`, and
+stable catalog song or playlist-entry IDs. Persist the exact request until it
+is acknowledged. If the response is lost, retry the same operation ID and
+identical request; the server will not apply it twice. Reusing an operation ID
+with a different actor or request returns `409 IDEMPOTENCY_CONFLICT`. Operation
+records are retained for the lifetime of the playlist, not for a time-based
+window. Deleting the playlist cascades its operation records, after which
+requests return the same privacy-safe `404 NOT_FOUND` as any inaccessible
+playlist. Catalog songs referenced by existing entries cannot be deleted.
+
+Replay is strictly sequential. Use the revision in each successful response
+for the next queued write. On `409 REVISION_CONFLICT`, stop dependent writes,
+fetch the latest snapshot only if the caller is still authorized, and require
+the user to review/resolve the conflict; do not silently change revisions,
+reorder or discard queued work. `404 NOT_FOUND` may mean the playlist was
+deleted or private access was revoked. `404 SONG_NOT_FOUND` means an add
+references an unavailable catalog ID. Reauthentication is required after
+`401`; cached permissions or credentials never authorize a replay. The client
+must isolate queued data by account and clear it on logout/account switch.
+The backend checks current session, playlist visibility, edit permission and
+any applicable entitlement on every request.
+The optional `playlist_invited_edit` capability is evaluated from the owner's
+current server-side offer when a queued collaborator edit is replayed; a
+downgrade before replay causes the edit to fail without changing existing
+playlist content. See the [subscription contract](./subscriptions.md).
+
 Other stable errors:
 
 | Status | Code | Meaning |

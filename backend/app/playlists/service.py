@@ -26,6 +26,7 @@ from app.playlists.schemas import (
     PlaylistPermissions,
     PlaylistResponse,
 )
+from app.subscriptions.service import account_has_capability
 
 
 def not_found() -> APIError:
@@ -85,18 +86,21 @@ def can_use_invited_edit_policy(
     now: datetime | None = None,
 ) -> bool:
     moment = now or utc_now()
-    return (
-        db.scalar(
-            select(PlaylistEditLicense.id).where(
-                PlaylistEditLicense.account_id == owner_account_id,
-                PlaylistEditLicense.license_key == "playlist_invited_edit",
-                or_(
-                    PlaylistEditLicense.expires_at.is_(None),
-                    PlaylistEditLicense.expires_at > moment,
-                ),
-            )
+    licensed = db.scalar(
+        select(PlaylistEditLicense.id).where(
+            PlaylistEditLicense.account_id == owner_account_id,
+            PlaylistEditLicense.license_key == "playlist_invited_edit",
+            or_(
+                PlaylistEditLicense.expires_at.is_(None),
+                PlaylistEditLicense.expires_at > moment,
+            ),
         )
-        is not None
+    )
+    return licensed is not None or account_has_capability(
+        db,
+        owner_account_id,
+        "playlist_invited_edit",
+        now=moment,
     )
 
 
