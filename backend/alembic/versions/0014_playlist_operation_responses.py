@@ -17,6 +17,13 @@ depends_on = None
 
 
 def upgrade() -> None:
+    # This descriptive revision exceeds Alembic's default version column width.
+    op.alter_column(
+        "alembic_version",
+        "version_num",
+        existing_type=sa.String(length=32),
+        type_=sa.String(length=64),
+    )
     op.add_column(
         "playlist_operations",
         sa.Column("result_response", sa.JSON(), nullable=True),

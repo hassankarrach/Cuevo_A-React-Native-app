@@ -116,8 +116,16 @@ and end-to-end playback/voting as mandatory dependencies to verify before
 bonus acceptance. The backend documents snapshot recovery but WebSocket
 fan-out is process-local and provider audio playback/real-device proof are
 not included. Re-run the relevant acceptance scenarios with the frontend;
-do not begin bonus implementation until mandatory functionality is
-demonstrated as complete.
+the owner has authorized the B03 backend mapping/lookup slice independently.
+Do not claim bonus acceptance until mandatory functionality and the shared
+real-device demonstration are verified.
+
+Subject VI.2 (p.12) describes an iBeacon-like mechanism as an example for
+delivering public-event information nearby; it does not establish that BLE
+signal strength proves presence or that discovery grants room access. The
+approved backend contract therefore treats the UUID only as an opaque lookup
+hint, applies existing room authorization, and leaves broadcast format,
+scanning and device feasibility with the frontend hardware spike.
 
 ## 2. Requirement inventory and traceability
 

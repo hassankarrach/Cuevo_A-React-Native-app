@@ -114,6 +114,13 @@ cutoff boundaries are specified in the
 [voting contract](docs/voting.md). Public/everyone and private accepted-invite
 access follow F08; invitee-only voting remains blocked pending a distinct
 room-policy license, and location/time voting remains unresolved under D-06.
+Host-managed nearby-room discovery uses persisted opaque UUIDv4 identifiers
+with assignment, rotation, revocation and automatic room-end invalidation.
+Authenticated lookups are rate-limited and return minimal room metadata only
+after ordinary room access checks; see the discovery API and hardware
+limitations in the [room contract](docs/rooms.md). BLE scanning and broadcast
+remain frontend/device work, and backend tests do not establish hardware
+acceptance.
 Host-authorized playback commands, shared revisioned snapshots, idempotent
 completion and committed realtime invalidations are implemented as a
 provider-neutral state contract; see the
@@ -250,7 +257,9 @@ queue/vote operations; `0011_host_playback_state` adds host-authoritative
 playback state; `0012_client_action_logs` adds authenticated, bounded
 client-action records; `0013_demo_subscriptions` adds demonstration offers and
 account plan state; `0014_playlist_operation_responses` stores original
-add/remove results for safe retries. Migrations never seed demo data.
+add/remove results for safe retries and widens Alembic's version column for
+the descriptive revision ID; `0015_room_discovery_mappings` adds unique,
+revocable room discovery identifiers. Migrations never seed demo data.
 
 ## Tests
 

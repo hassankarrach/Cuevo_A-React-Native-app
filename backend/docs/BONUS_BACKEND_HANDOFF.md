@@ -40,7 +40,7 @@ A physical broadcaster advertises an opaque BLE identifier. A real phone detects
 
 ### Backend deliverables
 
-1. Agree the advertised identifier format with the client after the hardware spike. Use an opaque application identifier, not a Bluetooth MAC address, personal information or account token.
+1. Use the approved cryptographically random opaque UUIDv4 as the application identifier; coordinate its BLE advertisement representation with the client during the hardware spike. Never use a Bluetooth MAC address, personal information or account token.
 2. Persist a host-authorized mapping from identifier to active room. Support assignment, rotation and revocation with defined uniqueness/lifecycle rules.
 3. Provide authenticated lookup returning only room information the caller may already access. Unknown, revoked, ended-room and inaccessible identifiers must not leak private room existence or metadata.
 4. Invalidate discovery mappings when rooms end. Document expiration behavior and bounded/rate-limited lookup requests.
@@ -111,7 +111,7 @@ Test cross-account/private-resource isolation, forged IDs, malicious instruction
 
 1. Finish mandatory dependencies, including existing private-playlist invitation blockers, realtime recovery and actual playback/voting. Do not hide mandatory gaps behind bonus work.
 2. Agree offline replay semantics and subscription capability definitions; deliver these as independently testable slices.
-3. Prove IoT hardware feasibility jointly, then implement identifier mapping/lookup.
+3. Implement the approved IoT mapping/lookup backend while the frontend evaluates hardware feasibility; backend completion does not replace the required joint device demonstration.
 4. Prepare browser-compatible contracts for the later web client.
 5. Resume AI only after the hold is lifted.
 

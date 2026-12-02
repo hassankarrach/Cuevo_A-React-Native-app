@@ -88,6 +88,13 @@ queue suggestions and voting are documented in the
 [voting contract](backend/docs/voting.md). Room visibility is separate from
 vote eligibility; licensed invitee-only voting and location/time policies
 remain unavailable pending their policy/evidence gates.
+Host-managed nearby-room discovery now maps an opaque UUIDv4 to an active room
+with rotation, revocation, access-filtered authenticated lookup and room-end
+invalidation. BLE broadcast/scanning are frontend responsibilities; this
+backend implementation and its tests do not replace the required real-device
+broadcast, phone-detection and API-lookup demonstration. See the
+[room contract](backend/docs/rooms.md) and
+[security notes](backend/docs/security-and-operations.md).
 The [playback contract](backend/docs/playback.md) documents host-authorized,
 versioned state transitions and realtime invalidations. Provider/SDK selection,
 playable IDs, mobile wiring, and real-phone playback proof remain open under

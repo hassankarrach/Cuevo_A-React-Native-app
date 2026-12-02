@@ -115,6 +115,19 @@ class RoomResponse(AuthModel):
     ended_at: datetime | None
 
 
+class RoomDiscoveryMappingResponse(AuthModel):
+    identifier: UUID
+    room_id: UUID
+
+
+class RoomDiscoveryResponse(AuthModel):
+    room_id: UUID
+    name: str
+    description: str
+    visibility: Visibility
+    status: Literal["active"]
+
+
 class RoomDetailResponse(RoomResponse):
     participants: list[RoomParticipant]
 

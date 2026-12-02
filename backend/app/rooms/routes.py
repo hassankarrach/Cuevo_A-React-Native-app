@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from app.api.errors import APIError
 from app.auth.dependencies import Principal, current_principal
 from app.auth.models import Account, AuthSession
+from app.auth.rate_limits import RateLimit, client_ip, enforce_rate_limits
 from app.auth.security import keyed_digest, utc_now
 from app.core.audit import log_websocket_connection
 from app.catalog.models import Song
@@ -32,6 +33,7 @@ from app.rooms.models import (
     QueueEntry,
     QueueVote,
     Room,
+    RoomDiscoveryMapping,
     RoomEvent,
     RoomInvitation,
     RoomJoinCode,
@@ -51,6 +53,8 @@ from app.rooms.schemas import (
     RoomCodeResponse,
     RoomCreate,
     RoomDetailResponse,
+    RoomDiscoveryMappingResponse,
+    RoomDiscoveryResponse,
     RoomEventResponse,
     RoomInvitationCreate,
     RoomInvitationListResponse,
@@ -101,10 +105,32 @@ _PAGE_SIZE_DEFAULT = 20
 _PAGE_SIZE_MAX = 50
 _CURSOR_PATTERN = re.compile(r"^[0-9a-f-]{36}$")
 _REVISION_PATTERN = re.compile(r"^[1-9][0-9]{0,17}$")
+_DISCOVERY_LOOKUP_ACCOUNT_LIMIT = 30
+_DISCOVERY_LOOKUP_IP_LIMIT = 120
 
 
 def _hub(request: Request) -> RoomEventHub:
     return request.app.state.room_event_hub
+
+
+def _require_discovery_host(
+    db: Session,
+    room_id: UUID,
+    account_id: UUID,
+) -> Room:
+    room = require_active_room(db, room_id, account_id)
+    if room.host_account_id != account_id:
+        raise APIError(403, "FORBIDDEN", "Only the room host may manage discovery.")
+    return room
+
+
+def _discovery_mapping_response(
+    mapping: RoomDiscoveryMapping,
+) -> RoomDiscoveryMappingResponse:
+    return RoomDiscoveryMappingResponse(
+        identifier=mapping.identifier,
+        room_id=mapping.room_id,
+    )
 
 
 def _event_dict(event: RoomEvent) -> dict[str, object]:
@@ -398,6 +424,120 @@ def get_room_snapshot(
 ) -> RoomDetailResponse:
     room = require_room_read(db, room_id, principal.account.id)
     return room_response(db, room, principal.account.id, detail=True)
+
+
+@router.get("/discovery/{identifier}", response_model=RoomDiscoveryResponse)
+def lookup_room_discovery(
+    request: Request,
+    identifier: UUID,
+    principal: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
+) -> RoomDiscoveryResponse:
+    enforce_rate_limits(
+        db,
+        request.app.state.settings,
+        request,
+        [
+            RateLimit(
+                "room-discovery-account-minute",
+                str(principal.account.id),
+                _DISCOVERY_LOOKUP_ACCOUNT_LIMIT,
+                60,
+            ),
+            RateLimit(
+                "room-discovery-ip-minute",
+                client_ip(request),
+                _DISCOVERY_LOOKUP_IP_LIMIT,
+                60,
+            ),
+        ],
+        now=utc_now(),
+    )
+    row = db.execute(
+        select(RoomDiscoveryMapping, Room)
+        .join(Room, Room.id == RoomDiscoveryMapping.room_id)
+        .where(
+            RoomDiscoveryMapping.identifier == identifier,
+            RoomDiscoveryMapping.revoked_at.is_(None),
+        )
+    ).one_or_none()
+    if row is None:
+        raise not_found()
+    _mapping, room = row
+    if room.status != "active" or not can_read(db, room, principal.account.id):
+        raise not_found()
+    return RoomDiscoveryResponse(
+        room_id=room.id,
+        name=room.name,
+        description=room.description,
+        visibility=room.visibility,
+        status="active",
+    )
+
+
+@router.post(
+    "/{roomId}/discovery",
+    response_model=RoomDiscoveryMappingResponse,
+)
+def assign_room_discovery(
+    room_id: UUID = Path(alias="roomId"),
+    principal: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
+) -> RoomDiscoveryMappingResponse:
+    room = _require_discovery_host(db, room_id, principal.account.id)
+    mapping = db.scalar(
+        select(RoomDiscoveryMapping).where(
+            RoomDiscoveryMapping.room_id == room.id
+        )
+    )
+    if mapping is None:
+        mapping = RoomDiscoveryMapping(room_id=room.id, identifier=uuid4())
+        db.add(mapping)
+    elif mapping.revoked_at is not None:
+        mapping.identifier = uuid4()
+        mapping.revoked_at = None
+    return _discovery_mapping_response(mapping)
+
+
+@router.post(
+    "/{roomId}/discovery/rotate",
+    response_model=RoomDiscoveryMappingResponse,
+)
+def rotate_room_discovery(
+    room_id: UUID = Path(alias="roomId"),
+    principal: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
+) -> RoomDiscoveryMappingResponse:
+    room = _require_discovery_host(db, room_id, principal.account.id)
+    mapping = db.scalar(
+        select(RoomDiscoveryMapping).where(
+            RoomDiscoveryMapping.room_id == room.id
+        )
+    )
+    if mapping is None:
+        mapping = RoomDiscoveryMapping(room_id=room.id, identifier=uuid4())
+        db.add(mapping)
+    else:
+        mapping.identifier = uuid4()
+        mapping.revoked_at = None
+    return _discovery_mapping_response(mapping)
+
+
+@router.delete("/{roomId}/discovery", status_code=204)
+def revoke_room_discovery(
+    room_id: UUID = Path(alias="roomId"),
+    principal: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
+) -> Response:
+    room = _require_discovery_host(db, room_id, principal.account.id)
+    mapping = db.scalar(
+        select(RoomDiscoveryMapping).where(
+            RoomDiscoveryMapping.room_id == room.id
+        )
+    )
+    if mapping is not None and mapping.revoked_at is None:
+        mapping.revoked_at = utc_now()
+    return Response(status_code=204)
 
 
 @router.get("/{roomId}/queue", response_model=QueueSnapshot)
@@ -1186,6 +1326,13 @@ def end_room(
     room.playback_error_code = None
     room.status = "ended"
     room.ended_at = utc_now()
+    discovery_mapping = db.scalar(
+        select(RoomDiscoveryMapping).where(
+            RoomDiscoveryMapping.room_id == room.id
+        )
+    )
+    if discovery_mapping is not None and discovery_mapping.revoked_at is None:
+        discovery_mapping.revoked_at = room.ended_at
     event = add_event(
         db,
         room,

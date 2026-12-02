@@ -73,6 +73,27 @@ rules; do not enable request-body, authorization-header, query-string or
 unfiltered WebSocket-header logging. No production proxy/IP-forwarding trust
 configuration is approved yet.
 
+## IoT / nearby-room discovery risks
+
+The room-discovery API maps a cryptographically random opaque UUIDv4 to one
+active room. The host can assign, rotate or revoke the mapping; room end
+revokes it transactionally. UUID uniqueness and one mapping per room are
+database constraints. Authenticated lookup is bounded by per-account and
+per-client-IP fixed-window limits and returns only minimal room metadata after
+the existing public/private access check. Unknown, revoked, ended and
+inaccessible identifiers share the same `404` result.
+
+The UUID is a bearer-like discovery hint, not an authorization credential.
+BLE advertisements can be copied, replayed or relayed, and signal strength
+does not establish physical presence. Lookup never joins a room, creates an
+invitation, or grants voting eligibility. It cannot satisfy a location-based
+voting policy. The backend has no broadcaster heartbeat and makes no claim
+that a configured radio is currently transmitting. Do not log beacon UUIDs
+from lookup paths or include them in room snapshots. Client-side BLE
+permissions, broadcaster hardening, replay/relay mitigation and real-device
+behavior remain frontend/hardware responsibilities; a successful API test
+does not prove the physical flow.
+
 ## Subscription entitlements
 
 `/api/v1/subscriptions/offers` exposes persisted Free and Plus (Demo) offers;

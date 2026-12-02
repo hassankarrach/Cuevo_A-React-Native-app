@@ -4,6 +4,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.websockets import WebSocketDisconnect
 
@@ -14,7 +15,7 @@ from app.core.config import get_settings
 from app.db.base import Base
 from app.db.session import get_db_engine
 from app.main import create_app
-from app.rooms.models import RoomJoinCode
+from app.rooms.models import RoomDiscoveryMapping, RoomJoinCode
 
 
 @pytest.fixture
@@ -461,6 +462,252 @@ def test_room_end_is_terminal_and_host_only(room_api) -> None:
     )
     assert update.status_code == 409
     assert update.json()["error"]["code"] == "ROOM_ENDED"
+
+
+def test_room_discovery_host_controls_access_and_lifecycle(room_api) -> None:
+    client, delivery, engine, _app = room_api
+    _host_id, host_headers = _create_user(
+        client, delivery, "room-discovery-host@example.com"
+    )
+    invitee_id, invitee_headers = _create_user(
+        client, delivery, "room-discovery-invitee@example.com"
+    )
+    _outsider_id, outsider_headers = _create_user(
+        client, delivery, "room-discovery-outsider@example.com"
+    )
+    public_room = _create_room(
+        client,
+        host_headers,
+        name="Public discovery room",
+        description="Live room metadata",
+    )
+    private_room = _create_room(
+        client,
+        host_headers,
+        name="Private discovery room",
+        visibility="private",
+    )
+
+    forbidden = client.post(
+        f"/api/v1/rooms/{public_room['id']}/discovery",
+        headers=outsider_headers,
+    )
+    assert forbidden.status_code == 403
+    assert client.post(
+        f"/api/v1/rooms/{public_room['id']}/discovery/rotate",
+        headers=outsider_headers,
+    ).status_code == 403
+    assert client.delete(
+        f"/api/v1/rooms/{public_room['id']}/discovery",
+        headers=outsider_headers,
+    ).status_code == 403
+    assert client.post(
+        f"/api/v1/rooms/{private_room['id']}/discovery",
+        headers=outsider_headers,
+    ).status_code == 404
+
+    public_mapping = client.post(
+        f"/api/v1/rooms/{public_room['id']}/discovery",
+        headers=host_headers,
+    )
+    assert public_mapping.status_code == 200
+    public_identifier = public_mapping.json()["identifier"]
+    repeated_assignment = client.post(
+        f"/api/v1/rooms/{public_room['id']}/discovery",
+        headers=host_headers,
+    )
+    assert repeated_assignment.json()["identifier"] == public_identifier
+
+    assert (
+        client.get(f"/api/v1/rooms/discovery/{public_identifier}").status_code
+        == 401
+    )
+    visitor_lookup = client.get(
+        f"/api/v1/rooms/discovery/{public_identifier}",
+        headers=outsider_headers,
+    )
+    assert visitor_lookup.status_code == 200
+    assert visitor_lookup.json() == {
+        "roomId": public_room["id"],
+        "name": "Public discovery room",
+        "description": "Live room metadata",
+        "visibility": "public",
+        "status": "active",
+    }
+    assert (
+        client.get(
+            f"/api/v1/rooms/{public_room['id']}",
+            headers=outsider_headers,
+        ).json()["participantsCount"]
+        == 1
+    )
+
+    rotated = client.post(
+        f"/api/v1/rooms/{public_room['id']}/discovery/rotate",
+        headers=host_headers,
+    )
+    assert rotated.status_code == 200
+    rotated_identifier = rotated.json()["identifier"]
+    assert rotated_identifier != public_identifier
+    assert client.get(
+        f"/api/v1/rooms/discovery/{public_identifier}",
+        headers=outsider_headers,
+    ).status_code == 404
+    assert client.get(
+        f"/api/v1/rooms/discovery/{rotated_identifier}",
+        headers=outsider_headers,
+    ).status_code == 200
+
+    private_mapping = client.post(
+        f"/api/v1/rooms/{private_room['id']}/discovery",
+        headers=host_headers,
+    )
+    private_identifier = private_mapping.json()["identifier"]
+    assert private_identifier != public_identifier
+    duplicate_identifier_room = _create_room(
+        client,
+        host_headers,
+        name="Duplicate identifier guard",
+    )
+    with Session(engine) as db:
+        db.add(
+            RoomDiscoveryMapping(
+                room_id=UUID(duplicate_identifier_room["id"]),
+                identifier=UUID(rotated_identifier),
+            )
+        )
+        with pytest.raises(IntegrityError):
+            db.flush()
+        db.rollback()
+    invitation = _invitation(
+        client, private_room["id"], host_headers, invitee_id, "1"
+    )
+    pending_lookup = client.get(
+        f"/api/v1/rooms/discovery/{private_identifier}",
+        headers=invitee_headers,
+    )
+    unknown_lookup = client.get(
+        f"/api/v1/rooms/discovery/{uuid4()}",
+        headers=invitee_headers,
+    )
+    outsider_lookup = client.get(
+        f"/api/v1/rooms/discovery/{private_identifier}",
+        headers=outsider_headers,
+    )
+    assert pending_lookup.status_code == unknown_lookup.status_code == 404
+    assert (
+        pending_lookup.json()["error"]["code"]
+        == unknown_lookup.json()["error"]["code"]
+    )
+    assert outsider_lookup.status_code == 404
+    assert (
+        outsider_lookup.json()["error"]["code"]
+        == unknown_lookup.json()["error"]["code"]
+    )
+
+    accepted = _respond(
+        client, invitation["id"], invitee_headers, "accepted"
+    )
+    assert accepted.status_code == 200
+    authorized_lookup = client.get(
+        f"/api/v1/rooms/discovery/{private_identifier}",
+        headers=invitee_headers,
+    )
+    assert authorized_lookup.status_code == 200
+    assert authorized_lookup.json()["roomId"] == private_room["id"]
+    assert set(authorized_lookup.json()) == {
+        "roomId",
+        "name",
+        "description",
+        "visibility",
+        "status",
+    }
+
+    revoked = client.delete(
+        f"/api/v1/rooms/{public_room['id']}/discovery",
+        headers=host_headers,
+    )
+    assert revoked.status_code == 204
+    assert client.get(
+        f"/api/v1/rooms/discovery/{rotated_identifier}",
+        headers=outsider_headers,
+    ).status_code == 404
+    reassigned = client.post(
+        f"/api/v1/rooms/{public_room['id']}/discovery",
+        headers=host_headers,
+    )
+    assert reassigned.status_code == 200
+    assert reassigned.json()["identifier"] not in {
+        public_identifier,
+        rotated_identifier,
+    }
+
+    private_current = client.get(
+        f"/api/v1/rooms/{private_room['id']}",
+        headers=host_headers,
+    )
+    ended = client.post(
+        f"/api/v1/rooms/{private_room['id']}/end",
+        headers=host_headers,
+        json={
+            "expectedRevision": private_current.json()["revision"],
+            "operationId": str(uuid4()),
+        },
+    )
+    assert ended.status_code == 200
+    with Session(engine) as db:
+        ended_mapping = db.scalar(
+            select(RoomDiscoveryMapping).where(
+                RoomDiscoveryMapping.room_id == UUID(private_room["id"])
+            )
+        )
+        assert ended_mapping is not None
+        assert ended_mapping.revoked_at is not None
+    assert client.get(
+        f"/api/v1/rooms/discovery/{private_identifier}",
+        headers=host_headers,
+    ).status_code == 404
+
+
+def test_room_discovery_lookup_is_rate_limited_per_account_and_ip(
+    room_api, monkeypatch
+) -> None:
+    from app.rooms import routes as room_routes
+
+    client, delivery, engine, _app = room_api
+    _host_id, host_headers = _create_user(
+        client, delivery, "room-discovery-limit-host@example.com"
+    )
+    _first_id, first_headers = _create_user(
+        client, delivery, "room-discovery-limit-first@example.com"
+    )
+    _second_id, second_headers = _create_user(
+        client, delivery, "room-discovery-limit-second@example.com"
+    )
+    room = _create_room(client, host_headers, name="Rate limited room")
+    mapping = client.post(
+        f"/api/v1/rooms/{room['id']}/discovery",
+        headers=host_headers,
+    ).json()
+    lookup_url = f"/api/v1/rooms/discovery/{mapping['identifier']}"
+    monkeypatch.setattr(room_routes, "_DISCOVERY_LOOKUP_ACCOUNT_LIMIT", 1)
+    monkeypatch.setattr(room_routes, "_DISCOVERY_LOOKUP_IP_LIMIT", 100)
+
+    assert client.get(lookup_url, headers=first_headers).status_code == 200
+    limited_account = client.get(lookup_url, headers=first_headers)
+    assert limited_account.status_code == 429
+    assert limited_account.json()["error"]["code"] == "RATE_LIMITED"
+    assert int(limited_account.headers["Retry-After"]) > 0
+
+    with Session(engine) as db:
+        db.execute(delete(AuthRateLimitBucket))
+        db.commit()
+    monkeypatch.setattr(room_routes, "_DISCOVERY_LOOKUP_ACCOUNT_LIMIT", 100)
+    monkeypatch.setattr(room_routes, "_DISCOVERY_LOOKUP_IP_LIMIT", 1)
+    assert client.get(lookup_url, headers=first_headers).status_code == 200
+    limited_ip = client.get(lookup_url, headers=second_headers)
+    assert limited_ip.status_code == 429
+    assert limited_ip.json()["error"]["code"] == "RATE_LIMITED"
 
 
 def test_active_private_websocket_is_closed_after_invitation_revocation(room_api) -> None:

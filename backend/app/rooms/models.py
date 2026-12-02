@@ -143,6 +143,33 @@ class RoomMembership(Base):
     room: Mapped[Room] = relationship(back_populates="memberships")
 
 
+class RoomDiscoveryMapping(Base):
+    __tablename__ = "room_discovery_mappings"
+    __table_args__ = (
+        UniqueConstraint("room_id", name="uq_room_discovery_mappings_room"),
+        UniqueConstraint("identifier", name="uq_room_discovery_mappings_identifier"),
+        Index("ix_room_discovery_mappings_active", "identifier", "revoked_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
+    room_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("rooms.id", ondelete="CASCADE"), nullable=False
+    )
+    identifier: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class RoomInvitation(Base):
     __tablename__ = "room_invitations"
     __table_args__ = (

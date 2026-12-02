@@ -31,6 +31,17 @@ room; they do not appear in that viewer's search, participant lists or counts.
 - The host is an implicit participant and cannot leave; only the host can end
   the room. Ended is terminal. Ended rooms leave discovery, reject writes and
   remain readable to the host and existing participants/invitees.
+- Hosts may assign one opaque UUID discovery identifier to an active room,
+  rotate it, or revoke it. Rotation/revocation invalidate the previous value;
+  room end revokes the active mapping in the same transaction. The identifier
+  is an application UUID, not a Bluetooth address, personal information, or
+  account token.
+- Authenticated discovery lookup is rate-limited to 30 requests per account
+  and 120 per client IP per fixed minute. It returns only the room ID, name,
+  description, visibility, and active status after the normal room access
+  check. Unknown, revoked, ended, and inaccessible identifiers all return
+  `404 NOT_FOUND`. Discovery never joins a room, creates an invitation, or
+  grants voting permission.
 - A private room's accepted invitation alone grants read access. The six-symbol
   join code is an additional check only for explicit code redemption; it never
   grants private access to a non-invitee. Public visitors may redeem a code to
@@ -64,6 +75,10 @@ room; they do not appear in that viewer's search, participant lists or counts.
 | `POST /api/v1/rooms/{roomId}/join-code` | Host rotates/creates code; the response includes code and expiry once |
 | `DELETE /api/v1/rooms/{roomId}/join-code` | Host revokes current code |
 | `POST /api/v1/rooms/join-by-code` | Redeem `{ "code": "..." }`; joins a public room or an accepted-invitation private room |
+| `POST /api/v1/rooms/{roomId}/discovery` | Host assigns an opaque UUID; repeating assignment returns the existing active identifier |
+| `POST /api/v1/rooms/{roomId}/discovery/rotate` | Host rotates the identifier, invalidating the previous value |
+| `DELETE /api/v1/rooms/{roomId}/discovery` | Host revokes the identifier; safe to repeat |
+| `GET /api/v1/rooms/discovery/{identifier}` | Authenticated, rate-limited lookup; returns only authorized active-room metadata |
 | `WS /api/v1/rooms/{roomId}/events?afterRevision=...` | Authorized room invalidations; reconnect with a snapshot on a revision gap |
 
 `limit` is 1–50, defaults to 20. Cursors are bound to the normalized search
@@ -115,6 +130,67 @@ credential. A private non-invitee cannot use a valid code to learn the room ID,
 name, count or activity. The response is the standard room DTO only after the
 access check succeeds. Never log the submitted code.
 
+## Nearby-room discovery
+
+The host receives an opaque UUID from assignment/rotation to configure the
+client-owned physical BLE broadcaster. The UUID is generated using Python's
+cryptographically secure UUIDv4 implementation and persisted with a unique
+constraint; one mapping row is retained per room. Repeated assignment returns
+the current active identifier, while rotation creates a new UUID and makes the
+old UUID unresolvable. Revocation retains the row as revoked; a later assignment
+generates a new identifier. The host can retrieve the current value again by
+repeating assignment. An active identifier does not expire automatically; it
+remains active until rotation, revocation or room end. Do not expose it in room
+snapshots or public room lists.
+
+Lookup requires a valid bearer session and passes through ordinary room
+visibility rules. Public active rooms can be looked up by any authenticated
+account. Private rooms require the host or an accepted invitee (including an
+authorized participant); pending invitees and other accounts receive the same
+not-found error as unknown identifiers. The endpoint does not include roster,
+participant counts, permissions, join codes, invitations, queue or playback
+state. Account/IP limits are enforced using the existing database-backed
+rate-limit buckets. No radio heartbeat or availability claim is stored.
+
+BLE advertisements are copyable and reception or signal strength does not
+prove physical presence. Discovery does not join rooms, invite accounts or
+authorize location-restricted voting. Frontend owns broadcaster tooling,
+scanning and device permissions. Backend integration tests are not hardware
+acceptance: the bonus remains unverified until the team demonstrates an actual
+broadcast, detection on a real phone, authenticated lookup and correct room
+result.
+
+Assignment and rotation return:
+
+```json
+{
+  "identifier": "<server-generated UUIDv4>",
+  "roomId": "<room UUID>"
+}
+```
+
+The placeholders above are not usable identifiers.
+
+Lookup returns only:
+
+```json
+{
+  "roomId": "<room UUID>",
+  "name": "Friday listening room",
+  "description": "Open listening session",
+  "visibility": "public",
+  "status": "active"
+}
+```
+
+Assignment is `200 OK` and returns the current identifier on a repeated
+request; rotation is `200 OK` and revocation is `204 No Content`. An
+unauthorized host-management request uses `403 FORBIDDEN` for a readable room
+and `404 NOT_FOUND` when the caller cannot access the room. Lookup is
+`404 NOT_FOUND` for unknown, revoked, ended or inaccessible IDs and
+`429 RATE_LIMITED` when an account or IP window is exceeded (`Retry-After`
+is included). No discovery identifier is included in room list/detail DTOs.
+
 ## Invitations, notifications and realtime
 
 Invitation create/revoke uses the existing F06 notification producer within
@@ -147,5 +223,5 @@ migration. See [development demo data](./development-demo.md).
 Host-authoritative playback state and controls are specified in
 [playback.md](./playback.md). Room ending commits playback `ended` state in the
 same room revision/event; room end remains terminal. Provider audio playback,
-mobile API wiring, location/time eligibility, trusted GPS evidence, BLE room
-lookup, and OS push delivery are not implemented.
+mobile API wiring, BLE broadcast/scanning, location/time eligibility, trusted
+GPS evidence, and OS push delivery are not implemented.
