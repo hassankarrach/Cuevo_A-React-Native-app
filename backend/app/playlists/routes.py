@@ -64,6 +64,8 @@ from app.playlists.service import (
     reorder_entries,
     request_fingerprint,
     require_playlist_read,
+    store_operation_response,
+    stored_operation_response,
 )
 
 
@@ -398,9 +400,15 @@ def add_playlist_entries(
     previous = check_idempotency(
         db, playlist, principal.account.id, body.operation_id, fingerprint
     )
-    if previous is None:
-        assert_expected_revision(playlist, body.expected_revision)
-        add_entries(db, playlist, actor_id=principal.account.id, song_ids=body.song_ids)
+    if previous is not None:
+        response = stored_operation_response(
+            db, playlist, previous, principal.account.id
+        )
+        db.commit()
+        return response
+
+    assert_expected_revision(playlist, body.expected_revision)
+    add_entries(db, playlist, actor_id=principal.account.id, song_ids=body.song_ids)
     _, event = begin_operation(
         db,
         playlist,
@@ -412,6 +420,7 @@ def add_playlist_entries(
         payload={"change": "entries"},
     )
     response = playlist_response(db, playlist, principal.account.id)
+    store_operation_response(db, playlist, body.operation_id, response)
     if event is not None:
         _commit_and_emit(request, db, playlist.id, event)
     else:
@@ -440,9 +449,15 @@ def remove_playlist_entry(
     previous = check_idempotency(
         db, playlist, principal.account.id, body.operation_id, fingerprint
     )
-    if previous is None:
-        assert_expected_revision(playlist, body.expected_revision)
-        remove_entry(db, playlist, entry_id)
+    if previous is not None:
+        response = stored_operation_response(
+            db, playlist, previous, principal.account.id
+        )
+        db.commit()
+        return response
+
+    assert_expected_revision(playlist, body.expected_revision)
+    remove_entry(db, playlist, entry_id)
     _, event = begin_operation(
         db,
         playlist,
@@ -454,6 +469,7 @@ def remove_playlist_entry(
         payload={"change": "entries"},
     )
     response = playlist_response(db, playlist, principal.account.id)
+    store_operation_response(db, playlist, body.operation_id, response)
     if event is not None:
         _commit_and_emit(request, db, playlist.id, event)
     else:

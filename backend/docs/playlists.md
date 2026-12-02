@@ -119,8 +119,12 @@ validates authorization and revision, applies the operation atomically, records
 the operation/event, increments the revision, and commits before publishing.
 Reusing an operation ID with different actor or request data returns
 `409 IDEMPOTENCY_CONFLICT`. Identical retries do not apply twice. Operation
-deduplication is retained while the playlist exists; deletion retries use the
-owner-scoped deletion receipt.
+deduplication is retained while the playlist exists; add/remove retries return
+their original operation snapshot, with permissions recomputed from current
+authorization. Deletion retries use the owner-scoped deletion receipt.
+Operation records created before this response field was introduced have no
+historical response to recover; their first retry returns and records the
+current authorized snapshot for subsequent retries.
 
 | Method and path | Request fields | Permission |
 | --- | --- | --- |
@@ -158,12 +162,16 @@ acknowledgement supplies the exact revision for the next dependent operation.
 Each write uses a new UUID `operationId`, the current `expectedRevision`, and
 stable catalog song or playlist-entry IDs. Persist the exact request until it
 is acknowledged. If the response is lost, retry the same operation ID and
-identical request; the server will not apply it twice. Reusing an operation ID
-with a different actor or request returns `409 IDEMPOTENCY_CONFLICT`. Operation
-records are retained for the lifetime of the playlist, not for a time-based
-window. Deleting the playlist cascades its operation records, after which
-requests return the same privacy-safe `404 NOT_FOUND` as any inaccessible
-playlist. Catalog songs referenced by existing entries cannot be deleted.
+identical request; the server returns the original add/remove operation
+snapshot without applying it again. The replay still rechecks the current
+session, read/edit permissions and applicable entitlement; only the response
+permissions are refreshed, not the historical playlist contents. Reusing an
+operation ID with a different actor or request returns
+`409 IDEMPOTENCY_CONFLICT`. Operation records are retained for the lifetime of
+the playlist, not for a time-based window. Deleting the playlist cascades its
+operation records, after which requests return the same privacy-safe
+`404 NOT_FOUND` as any inaccessible playlist. Catalog songs referenced by
+existing entries cannot be deleted.
 
 Replay is strictly sequential. Use the revision in each successful response
 for the next queued write. On `409 REVISION_CONFLICT`, stop dependent writes,

@@ -278,6 +278,47 @@ def check_idempotency(
     return previous
 
 
+def stored_operation_response(
+    db: Session,
+    playlist: Playlist,
+    operation: PlaylistOperation,
+    viewer_id: UUID,
+) -> PlaylistResponse:
+    if operation.result_response is None:
+        response = playlist_response(db, playlist, viewer_id)
+        operation.result_response = response.model_dump(
+            mode="json", by_alias=True
+        )
+        return response
+    response = PlaylistResponse.model_validate(operation.result_response)
+    return response.model_copy(
+        update={
+            "permissions": PlaylistPermissions(
+                can_read=can_read(db, playlist, viewer_id),
+                can_edit=can_edit(db, playlist, viewer_id),
+                can_manage=playlist.owner_account_id == viewer_id,
+            )
+        }
+    )
+
+
+def store_operation_response(
+    db: Session,
+    playlist: Playlist,
+    operation_id: UUID,
+    response: PlaylistResponse,
+) -> None:
+    operation = db.scalar(
+        select(PlaylistOperation).where(
+            PlaylistOperation.playlist_id == playlist.id,
+            PlaylistOperation.operation_id == operation_id,
+        )
+    )
+    if operation is None:
+        raise RuntimeError("The playlist operation record was not created.")
+    operation.result_response = response.model_dump(mode="json", by_alias=True)
+
+
 def begin_operation(
     db: Session,
     playlist: Playlist,

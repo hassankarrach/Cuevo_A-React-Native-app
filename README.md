@@ -76,6 +76,11 @@ The shared HTTP/error contract is documented in the
 [backend API contract](backend/docs/api-contract.md); playlist routes and
 revisioned WebSocket invalidations are implemented and documented in the
 [playlist contract](backend/docs/playlists.md), but are not wired to mobile.
+The backend also supports offline playlist recovery through an authorized
+snapshot and sequential, idempotent adds/removes; persistent client cache and
+outbox/restart behavior remain unimplemented and are required for bonus
+acceptance, which is gated on mandatory acceptance. Offline reordering, live
+votes and music downloads are out of scope.
 Room lifecycle, public/private discovery, Join/leave, invitations, protected
 join codes and authorization-aware realtime are implemented and documented in
 the [room contract](backend/docs/rooms.md), also not wired to mobile. Atomic

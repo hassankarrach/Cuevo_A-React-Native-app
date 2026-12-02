@@ -410,6 +410,24 @@ def test_offline_playlist_replay_is_idempotent_sequential_and_reauthorized(
     assert second_add.status_code == 200, second_add.text
     assert second_add.json()["revision"] == "5"
 
+    add_retry_after_later_operation = client.post(
+        f"/api/v1/playlists/{playlist['id']}/entries",
+        headers=invitee_headers,
+        json=first_operation,
+    )
+    assert add_retry_after_later_operation.status_code == 200
+    assert add_retry_after_later_operation.json()["revision"] == "4"
+    assert [
+        entry["id"] for entry in add_retry_after_later_operation.json()["entries"]
+    ] == [entry_id]
+    current_after_add_retry = client.get(
+        f"/api/v1/playlists/{playlist['id']}", headers=invitee_headers
+    )
+    assert current_after_add_retry.json()["revision"] == "5"
+    assert [
+        entry["songId"] for entry in current_after_add_retry.json()["entries"]
+    ] == [str(song_ids[0]), str(song_ids[1])]
+
     remove_operation = {
         "expectedRevision": second_add.json()["revision"],
         "operationId": str(uuid4()),
@@ -425,6 +443,19 @@ def test_offline_playlist_replay_is_idempotent_sequential_and_reauthorized(
     assert [entry["songId"] for entry in removed.json()["entries"]] == [
         str(song_ids[1])
     ]
+
+    third_add = client.post(
+        f"/api/v1/playlists/{playlist['id']}/entries",
+        headers=invitee_headers,
+        json={
+            "expectedRevision": removed.json()["revision"],
+            "operationId": str(uuid4()),
+            "songIds": [str(song_ids[2])],
+        },
+    )
+    assert third_add.status_code == 200, third_add.text
+    assert third_add.json()["revision"] == "7"
+
     remove_retry = client.request(
         "DELETE",
         f"/api/v1/playlists/{playlist['id']}/entries/{entry_id}",
@@ -436,6 +467,13 @@ def test_offline_playlist_replay_is_idempotent_sequential_and_reauthorized(
     assert [entry["songId"] for entry in remove_retry.json()["entries"]] == [
         str(song_ids[1])
     ]
+    current_after_remove_retry = client.get(
+        f"/api/v1/playlists/{playlist['id']}", headers=invitee_headers
+    )
+    assert current_after_remove_retry.json()["revision"] == "7"
+    assert [
+        entry["songId"] for entry in current_after_remove_retry.json()["entries"]
+    ] == [str(song_ids[1]), str(song_ids[2])]
 
     stale_operation = {
         "expectedRevision": "4",
@@ -449,13 +487,18 @@ def test_offline_playlist_replay_is_idempotent_sequential_and_reauthorized(
     )
     assert stale_add.status_code == 409
     assert stale_add.json()["error"]["code"] == "REVISION_CONFLICT"
-    assert stale_add.json()["error"]["details"]["currentRevision"] == "6"
+    assert stale_add.json()["error"]["details"]["currentRevision"] == "7"
+    authorized_snapshot = client.get(
+        f"/api/v1/playlists/{playlist['id']}", headers=invitee_headers
+    )
+    assert authorized_snapshot.status_code == 200
+    assert authorized_snapshot.json()["revision"] == "7"
 
     revoked = client.request(
         "DELETE",
         f"/api/v1/playlists/{playlist['id']}/invitations/{invitation.json()['id']}",
         headers=owner_headers,
-        json={"expectedRevision": "6", "operationId": str(uuid4())},
+        json={"expectedRevision": "7", "operationId": str(uuid4())},
     )
     assert revoked.status_code == 200, revoked.text
     unauthorized_retry = client.post(
@@ -474,7 +517,7 @@ def test_offline_playlist_replay_is_idempotent_sequential_and_reauthorized(
         "DELETE",
         f"/api/v1/playlists/{playlist['id']}",
         headers=owner_headers,
-        json={"expectedRevision": "7", "operationId": str(uuid4())},
+        json={"expectedRevision": "8", "operationId": str(uuid4())},
     )
     assert deleted.status_code == 200, deleted.text
     assert deleted.json()["deleted"] is True

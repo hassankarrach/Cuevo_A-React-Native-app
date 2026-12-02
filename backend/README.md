@@ -129,7 +129,13 @@ expiry, replay authorization and exact response shapes.
 See the [API contract](docs/api-contract.md) for the shared envelope and
 remaining approval boundaries. The [playlist and realtime contract](docs/playlists.md)
 documents CRUD/search, policy and invitation authorization, revisioned
-operations, idempotency, WebSocket events and snapshot resynchronization.
+operations, idempotency, WebSocket events and snapshot resynchronization. Its
+offline-playlist contract reuses the authorized snapshot and existing add/remove
+routes for ordered replay; client-side persistent cache, outbox, account
+isolation and restart/recovery UX are not implemented here. Offline reordering,
+live votes and music downloads are unsupported. Bonus acceptance remains
+gated on mandatory acceptance, and backend tests do not establish client
+restart behavior.
 Authenticated in-app notifications provide recipient-scoped durable unread/read
 state and typed resource references. F07 and F08 produce notifications for
 playlist/room invitation changes. The API does not send OS push notifications
@@ -242,7 +248,9 @@ collaborative playlists and `0009_rooms` adds rooms, memberships, invitations,
 join-code digests and revisioned room events. `0010_music_track_vote` adds
 queue/vote operations; `0011_host_playback_state` adds host-authoritative
 playback state; `0012_client_action_logs` adds authenticated, bounded
-client-action records. Migrations never seed demo data.
+client-action records; `0013_demo_subscriptions` adds demonstration offers and
+account plan state; `0014_playlist_operation_responses` stores original
+add/remove results for safe retries. Migrations never seed demo data.
 
 ## Tests
 
