@@ -81,6 +81,18 @@ snapshot and sequential, idempotent adds/removes; persistent client cache and
 outbox/restart behavior remain unimplemented and are required for bonus
 acceptance, which is gated on mandatory acceptance. Offline reordering, live
 votes and music downloads are out of scope.
+Backend compatibility for the optional responsive web client now includes
+explicit, non-credentialed HTTP CORS and WebSocket origin allowlists. Both
+default to no browser origins; operators must configure the confirmed local or
+evaluation origins before joint browser acceptance. Existing bearer sessions,
+resource IDs and permissions remain shared with mobile. The browser uses a
+first-message bearer authentication frame for WebSockets because its native
+WebSocket API cannot set `Authorization` headers; no bearer token is placed in
+a URL. Web UI, token storage and browser playback remain frontend-owned and
+are not completed or accepted by this backend slice. See the [backend setup
+guide](backend/README.md), [auth lifecycle](backend/docs/auth-lifecycle.md),
+[playlist contract](backend/docs/playlists.md), [room contract](backend/docs/rooms.md)
+and [security/operations guide](backend/docs/security-and-operations.md).
 Room lifecycle, public/private discovery, Join/leave, invitations, protected
 join codes and authorization-aware realtime are implemented and documented in
 the [room contract](backend/docs/rooms.md), also not wired to mobile. Atomic

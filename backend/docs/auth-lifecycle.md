@@ -24,6 +24,42 @@ session validity. JSON fields use camelCase and timestamps are UTC RFC 3339.
 keys challenge, bearer-token, and rate-limit digests. Do not log or commit it.
 Changing it invalidates issued challenges and tokens.
 
+## Browser access to the shared API
+
+The web client uses the same account, access token, refresh token, logout and
+resource authorization contracts as native clients. Protected HTTP requests
+continue to send `Authorization: Bearer <access-token>`; the backend does not
+add cookie authentication, CSRF tokens, or browser-based Google OAuth.
+Frontend owns in-memory access-token use and refresh-token storage. The
+backend's native Google Sign-In flow remains unsupported for browser OAuth.
+
+Operators configure `HTTP_ALLOWED_ORIGINS` and
+`WEBSOCKET_ALLOWED_ORIGINS` as comma-separated, exact HTTP(S) origins. Empty
+or unset values allow no browser origins. Values cannot contain wildcards,
+paths, query strings, fragments, user info or credentials. Configure the
+confirmed local/evaluation origins in both settings before joint browser
+acceptance; do not infer an origin from the frontend preview. HTTP CORS does
+not enable credentials and is not authorization. Native requests without an
+`Origin` remain unaffected.
+
+For browser WebSockets, the browser sends its `Origin` during the upgrade and
+the server rejects origins not in `WEBSOCKET_ALLOWED_ORIGINS` with close code
+`4403`. Because browser WebSocket APIs cannot set an `Authorization` header,
+an allowlisted browser connection without that header sends this first text
+message after opening:
+
+```json
+{"type":"auth","accessToken":"<existing-cuevo-access-token>"}
+```
+
+The server accepts only that exact two-field shape, within 512 UTF-8 bytes and
+five seconds, and validates the same opaque bearer access token/session before
+resource lookup or sending any resource data. Invalid/expired/revoked
+credentials close with `4401`; inaccessible private resources close with
+`4404`. Native clients continue using the existing `Authorization` header
+handshake without a first message. Tokens are never accepted in query strings,
+and auth frames/credentials must not be logged.
+
 ## Google native sign-in and account linking
 
 Google is the only supported social provider. The iOS app obtains a Google ID

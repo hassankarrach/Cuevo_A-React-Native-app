@@ -114,6 +114,17 @@ cutoff boundaries are specified in the
 [voting contract](docs/voting.md). Public/everyone and private accepted-invite
 access follow F08; invitee-only voting remains blocked pending a distinct
 room-policy license, and location/time voting remains unresolved under D-06.
+The same API supports a separately owned responsive web client through
+explicit browser origin allowlists. Configure `HTTP_ALLOWED_ORIGINS` and
+`WEBSOCKET_ALLOWED_ORIGINS` in the backend environment before browser
+acceptance; blank values deny browser origins. HTTP uses non-credentialed
+CORS and WebSockets check the exact `Origin`. The existing bearer account and
+resource permissions remain authoritative; see the
+[auth lifecycle](docs/auth-lifecycle.md), [playlist contract](docs/playlists.md),
+[room contract](docs/rooms.md) and
+[security/operations guide](docs/security-and-operations.md). The frontend
+owns token storage, web UI and browser playback. No actual local/evaluation
+origin is approved or configured by this backend change.
 Host-managed nearby-room discovery uses persisted opaque UUIDv4 identifiers
 with assignment, rotation, revocation and automatic room-end invalidation.
 Authenticated lookups are rate-limited and return minimal room metadata only
@@ -176,6 +187,8 @@ served, and no playback SDK is included.
 | `EMAIL_FROM_ADDRESS` | No | Local message sender; defaults to `no-reply@cuevo.local` |
 | `GOOGLE_IOS_CLIENT_ID` | No | Public iOS OAuth client ID used to validate Google `azp` when present |
 | `GOOGLE_SERVER_CLIENT_ID` | No | Public server OAuth client ID used as the Google ID-token audience |
+| `HTTP_ALLOWED_ORIGINS` | No | Comma-separated exact HTTP(S) origins allowed by non-credentialed HTTP CORS; empty denies browser origins |
+| `WEBSOCKET_ALLOWED_ORIGINS` | No | Comma-separated exact HTTP(S) origins allowed to open browser WebSockets; empty denies browser origins |
 | `AUTH_RATE_LIMIT_*` | No | Development/test-only per-window request maxima (1–1000); defaults match the production policy |
 | `CLIENT_ACTION_RATE_LIMIT_ACCOUNT_MINUTE` | No | Client-action submissions per authenticated account per minute (default 120) |
 | `CLIENT_ACTION_RATE_LIMIT_IP_MINUTE` | No | Client-action submissions per IP per minute (default 1200) |
@@ -189,6 +202,16 @@ The example `AUTH_SECRET_KEY` is a placeholder and must be replaced with a
 fresh local value. `ENVIRONMENT=production` is intentionally rejected until a
 production email delivery adapter is approved; the current SMTP adapter is for
 local Mailpit only.
+
+Origin values are exact origins only, with no wildcard, path, query, user info
+or credentials. Enter comma-separated values such as
+`http://localhost:3000,https://web.example` after confirming the actual local
+or evaluation URLs with the frontend/operator; this example is illustrative,
+not an approved deployment list. Configure HTTP and WebSocket allowlists
+separately, normally with the same browser origins. An absent WebSocket
+`Origin` remains allowed for native clients; any supplied origin must match the
+WebSocket allowlist. CORS is not authentication: all protected routes still
+require the existing bearer access token and resource authorization.
 
 The backend has no production-ready deployment profile. Production startup
 fails closed; do not disable that guard or use example credentials. Configure
@@ -299,10 +322,14 @@ approved static metadata source, field mapping, import commands, stable IDs,
 and search contract. Apple metadata records do not provide playable audio or
 an artwork license.
 
-The 163-test backend suite passed locally on Python 3.13.1 against isolated
-PostgreSQL 16. A fresh database migrated through `0012_client_action_logs`,
-and Alembic reported no model/schema drift. CI is configured for the supported
-Python 3.12 and PostgreSQL 16 versions; a GitHub-hosted CI run remains pending.
-Python 3.14 is unverified. See
+The previous F11 verification recorded 163 tests passing locally on Python
+3.13.1 against isolated PostgreSQL 16, a fresh database migrated through
+`0012_client_action_logs`, and no Alembic model/schema drift. For the
+2026-12-02 browser-origin/realtime compatibility change, the complete backend
+suite passed with 183 tests and one existing Starlette deprecation warning
+against the isolated local PostgreSQL test database. This automated backend
+evidence does not establish a joint browser demo or responsive web acceptance.
+CI is configured for the supported Python 3.12 and PostgreSQL 16 versions; a
+GitHub-hosted CI run remains pending. Python 3.14 is unverified. See
 [foundation verification](docs/foundation-verification.md) for the recorded
 environment checks.

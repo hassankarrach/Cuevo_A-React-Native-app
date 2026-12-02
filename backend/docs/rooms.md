@@ -208,6 +208,16 @@ and closes subscriptions. WebSocket fan-out is process-local, as with
 playlists; a multi-worker deployment needs a shared broker before claiming
 cross-process delivery.
 
+WebSocket connections use the shared browser/native authentication contract in
+the [auth lifecycle guide](./auth-lifecycle.md): native clients send the bearer
+access token in `Authorization`; allowlisted browser clients send the same
+token in the first text frame after opening, before any room data is sent.
+Browser `Origin` must match `WEBSOCKET_ALLOWED_ORIGINS`; tokens are never put
+in the URL. Reconnect with the last observed `afterRevision`; when the server
+reports `room.resync_required`, fetch the current authorized room snapshot
+before resuming. Authorization and session revocation apply equally to both
+transports.
+
 ## Development fixture
 
 Run the existing guarded `python -m app.dev_seed` command from `backend/`.

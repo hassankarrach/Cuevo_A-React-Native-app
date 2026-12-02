@@ -6,6 +6,8 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
+from app.core.origins import parse_origin_allowlist
+
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
@@ -46,6 +48,8 @@ class Settings(BaseSettings):
     email_from_address: str = "no-reply@cuevo.local"
     google_ios_client_id: str | None = None
     google_server_client_id: str | None = None
+    http_allowed_origins: str = ""
+    websocket_allowed_origins: str = ""
     auth_rate_limit_register_ip_hour: int = Field(default=5, ge=1, le=1000)
     auth_rate_limit_login_email_15m: int = Field(default=5, ge=1, le=1000)
     auth_rate_limit_login_ip_15m: int = Field(default=10, ge=1, le=1000)
@@ -113,6 +117,16 @@ class Settings(BaseSettings):
             return value
         normalized = value.strip()
         return normalized or None
+
+    @field_validator("http_allowed_origins", "websocket_allowed_origins")
+    @classmethod
+    def validate_origin_allowlist(cls, value: str) -> str:
+        try:
+            return ",".join(parse_origin_allowlist(value))
+        except ValueError as exc:
+            raise ValueError(
+                "HTTP and WebSocket origin allowlists must contain exact HTTP(S) origins."
+            ) from exc
 
     @model_validator(mode="after")
     def require_isolated_test_database(self) -> "Settings":

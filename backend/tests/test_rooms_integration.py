@@ -739,3 +739,49 @@ def test_active_private_websocket_is_closed_after_invitation_revocation(room_api
             websocket.receive_json()
 
     assert host_id != invitee_id
+
+
+def test_browser_room_websocket_auth_receives_changes_and_recovers_snapshot(
+    room_api,
+) -> None:
+    client, delivery, _engine, app = room_api
+    _host_id, host_headers = _create_user(
+        client, delivery, "room-browser-ws-host@example.com"
+    )
+    _viewer_id, viewer_headers = _create_user(
+        client, delivery, "room-browser-ws-viewer@example.com"
+    )
+    room = _create_room(client, host_headers, name="Browser realtime room")
+    app.state.settings = app.state.settings.model_copy(
+        update={"websocket_allowed_origins": "https://web.example"}
+    )
+    origin_headers = {"Origin": "https://web.example"}
+    access_token = viewer_headers["Authorization"].removeprefix("Bearer ")
+
+    with client.websocket_connect(
+        f"/api/v1/rooms/{room['id']}/events?afterRevision=1",
+        headers=origin_headers,
+    ) as websocket:
+        websocket.send_json({"type": "auth", "accessToken": access_token})
+        updated = client.patch(
+            f"/api/v1/rooms/{room['id']}",
+            headers=host_headers,
+            json={
+                "expectedRevision": "1",
+                "operationId": str(uuid4()),
+                "name": "Browser realtime room updated",
+            },
+        )
+        assert updated.status_code == 200
+        event = websocket.receive_json()
+        assert event["type"] == "room.updated"
+        assert event["revision"] == "2"
+
+    with client.websocket_connect(
+        f"/api/v1/rooms/{room['id']}/events?afterRevision=1",
+        headers=origin_headers,
+    ) as websocket:
+        websocket.send_json({"type": "auth", "accessToken": access_token})
+        resync = websocket.receive_json()
+        assert resync["type"] == "room.resync_required"
+        assert resync["revision"] == "2"

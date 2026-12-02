@@ -76,6 +76,66 @@ def test_google_client_ids_are_optional_and_trimmed() -> None:
     assert settings.google_server_client_id is None
 
 
+def test_origin_allowlists_default_to_no_browser_origins() -> None:
+    settings = Settings(
+        database_url=DEVELOPMENT_DATABASE_URL,
+        auth_secret_key=AUTH_SECRET_KEY,
+        _env_file=None,
+    )
+
+    assert settings.http_allowed_origins == ""
+    assert settings.websocket_allowed_origins == ""
+
+
+def test_origin_allowlists_are_exact_and_normalized() -> None:
+    settings = Settings(
+        database_url=DEVELOPMENT_DATABASE_URL,
+        auth_secret_key=AUTH_SECRET_KEY,
+        http_allowed_origins=" http://localhost:3000/ , https://Web.Example:443 ",
+        websocket_allowed_origins="https://web.example",
+        _env_file=None,
+    )
+
+    assert settings.http_allowed_origins == "http://localhost:3000,https://web.example"
+    assert settings.websocket_allowed_origins == "https://web.example"
+
+
+def test_origin_allowlists_read_environment_variables(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HTTP_ALLOWED_ORIGINS", "http://localhost:3000")
+    monkeypatch.setenv("WEBSOCKET_ALLOWED_ORIGINS", "http://localhost:3000")
+
+    settings = Settings(
+        database_url=DEVELOPMENT_DATABASE_URL,
+        auth_secret_key=AUTH_SECRET_KEY,
+        _env_file=None,
+    )
+
+    assert settings.http_allowed_origins == "http://localhost:3000"
+    assert settings.websocket_allowed_origins == "http://localhost:3000"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "*",
+        "https://example.com/path",
+        "https://user@example.com",
+        "https://example.com,",
+        "file://example.com",
+    ],
+)
+def test_origin_allowlists_reject_wildcards_and_non_origins(value: str) -> None:
+    with pytest.raises(ValidationError, match="exact HTTP\\(S\\) origins"):
+        Settings(
+            database_url=DEVELOPMENT_DATABASE_URL,
+            auth_secret_key=AUTH_SECRET_KEY,
+            http_allowed_origins=value,
+            _env_file=None,
+        )
+
+
 def test_postgres_url_is_normalized() -> None:
     settings = Settings(
         auth_secret_key=AUTH_SECRET_KEY,

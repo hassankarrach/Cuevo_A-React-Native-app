@@ -805,6 +805,150 @@ def test_revoking_private_access_closes_authorized_websocket(playlist_api) -> No
             websocket.receive_json()
 
 
+def test_browser_websocket_auth_checks_origin_permissions_recovery_and_logout(
+    playlist_api,
+) -> None:
+    client, delivery, _engine, app = playlist_api
+    _owner_id, owner_headers = _create_user(
+        client, delivery, "playlist-browser-ws-owner@example.com"
+    )
+    viewer_id, viewer_headers = _create_user(
+        client, delivery, "playlist-browser-ws-viewer@example.com"
+    )
+    public = _create_playlist(client, owner_headers, name="Browser shared list")
+    private = _create_playlist(
+        client,
+        owner_headers,
+        name="Browser private list",
+        visibility="private",
+    )
+    origin_headers = {"Origin": "https://web.example"}
+    app.state.settings = app.state.settings.model_copy(
+        update={"websocket_allowed_origins": ""}
+    )
+    with pytest.raises(WebSocketDisconnect) as unconfigured_origin:
+        with client.websocket_connect(
+            f"/api/v1/playlists/{public['id']}/events",
+            headers=origin_headers,
+        ):
+            pass
+    assert unconfigured_origin.value.code == 4403
+
+    app.state.settings = app.state.settings.model_copy(
+        update={"websocket_allowed_origins": "https://web.example"}
+    )
+    access_token = viewer_headers["Authorization"].removeprefix("Bearer ")
+
+    with pytest.raises(WebSocketDisconnect) as rejected_origin:
+        with client.websocket_connect(
+            f"/api/v1/playlists/{public['id']}/events",
+            headers={"Origin": "https://blocked.example"},
+        ):
+            pass
+    assert rejected_origin.value.code == 4403
+
+    with client.websocket_connect(
+        f"/api/v1/playlists/{public['id']}/events",
+        headers=origin_headers,
+    ) as websocket:
+        websocket.send_json({"type": "auth", "accessToken": "invalid-access-token"})
+        with pytest.raises(WebSocketDisconnect) as invalid_browser_token:
+            websocket.receive_json()
+    assert invalid_browser_token.value.code == 4401
+
+    with client.websocket_connect(
+        f"/api/v1/playlists/{private['id']}/events",
+        headers=origin_headers,
+    ) as websocket:
+        websocket.send_json({"type": "auth", "accessToken": access_token})
+        with pytest.raises(WebSocketDisconnect) as denied_private_access:
+            websocket.receive_json()
+    assert denied_private_access.value.code == 4404
+
+    invitation = client.post(
+        f"/api/v1/playlists/{private['id']}/invitations",
+        headers=owner_headers,
+        json={
+            "expectedRevision": "1",
+            "operationId": str(uuid4()),
+            "inviteeAccountId": str(viewer_id),
+        },
+    )
+    assert invitation.status_code == 201
+    accepted = client.post(
+        f"/api/v1/playlists/invitations/{invitation.json()['id']}/respond",
+        headers=viewer_headers,
+        json={
+            "expectedRevision": "2",
+            "operationId": str(uuid4()),
+            "response": "accepted",
+        },
+    )
+    assert accepted.status_code == 200
+    with client.websocket_connect(
+        f"/api/v1/playlists/{private['id']}/events?afterRevision=3",
+        headers=origin_headers,
+    ) as websocket:
+        websocket.send_json({"type": "auth", "accessToken": access_token})
+        revoked = client.request(
+            "DELETE",
+            f"/api/v1/playlists/{private['id']}/invitations/{invitation.json()['id']}",
+            headers=owner_headers,
+            json={"expectedRevision": "3", "operationId": str(uuid4())},
+        )
+        assert revoked.status_code == 200
+        with pytest.raises(WebSocketDisconnect):
+            websocket.receive_json()
+
+    with client.websocket_connect(
+        f"/api/v1/playlists/{public['id']}/events?afterRevision=1",
+        headers=origin_headers,
+    ) as websocket:
+        websocket.send_json({"type": "auth", "accessToken": access_token})
+        updated = client.patch(
+            f"/api/v1/playlists/{public['id']}",
+            headers=owner_headers,
+            json={
+                "expectedRevision": "1",
+                "operationId": str(uuid4()),
+                "name": "Browser shared list updated",
+            },
+        )
+        assert updated.status_code == 200
+        event = websocket.receive_json()
+        assert event["type"] == "playlist.updated"
+        assert event["revision"] == "2"
+
+    with client.websocket_connect(
+        f"/api/v1/playlists/{public['id']}/events?afterRevision=1",
+        headers=origin_headers,
+    ) as websocket:
+        websocket.send_json({"type": "auth", "accessToken": access_token})
+        resync = websocket.receive_json()
+        assert resync["type"] == "playlist.resync_required"
+        assert resync["revision"] == "2"
+
+    with client.websocket_connect(
+        f"/api/v1/playlists/{public['id']}/events?afterRevision=2",
+        headers=origin_headers,
+    ) as websocket:
+        websocket.send_json({"type": "auth", "accessToken": access_token})
+        logout = client.post("/api/v1/auth/logout", headers=viewer_headers)
+        assert logout.status_code == 204
+        updated_again = client.patch(
+            f"/api/v1/playlists/{public['id']}",
+            headers=owner_headers,
+            json={
+                "expectedRevision": "2",
+                "operationId": str(uuid4()),
+                "name": "After browser logout",
+            },
+        )
+        assert updated_again.status_code == 200
+        with pytest.raises(WebSocketDisconnect):
+            websocket.receive_json()
+
+
 def test_revoking_auth_session_closes_websocket_on_next_event(playlist_api) -> None:
     client, delivery, _engine, _app = playlist_api
     _owner_id, owner_headers = _create_user(

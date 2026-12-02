@@ -65,6 +65,33 @@ Before mobile release, compare the actual UI action inventory to the allowlist,
 send an event for local-only interactions as well as API actions, and verify
 that failed/offline submissions are handled without recording secrets.
 
+## Browser origins and WebSocket authentication
+
+`HTTP_ALLOWED_ORIGINS` and `WEBSOCKET_ALLOWED_ORIGINS` are separate,
+comma-delimited exact HTTP(S) origin lists. An empty value permits no browser
+origin. Wildcards, paths, query strings, fragments, user info and credentials
+are rejected at settings validation. Confirm actual local and evaluation
+origins with the frontend/operator and configure both lists before joint
+browser acceptance; no deployment origins are approved by this backend slice.
+
+HTTP CORS allows the explicit API methods and required request headers with
+`allow_credentials` disabled, and exposes only `X-Request-ID`. A browser
+preflight from an unlisted origin fails without an allow-origin response.
+CORS is not authentication and does not prevent non-browser clients from
+calling the API; bearer authentication and resource authorization remain
+mandatory. The backend adds no cookies, CSRF mechanism or browser Google OAuth.
+
+For WebSockets, any supplied `Origin` must match the WebSocket allowlist;
+missing `Origin` remains supported for native clients. Browser clients use an
+initial text auth frame containing the same existing access token, with a
+five-second timeout and 512-byte cap. No resource data is sent before that
+token, account session and resource permission are checked. Authorization
+frames, access tokens and refresh tokens are excluded from application logs.
+Both native header auth and browser first-frame auth use the same session,
+expiry, logout, private-resource and realtime revocation rules. See the
+[auth lifecycle](./auth-lifecycle.md), [playlist](./playlists.md) and
+[room](./rooms.md) contracts.
+
 Application and security logs never accept passwords, email-verification or
 reset codes, access/refresh/provider tokens, raw payment details, arbitrary
 request payloads or exception strings. The app has no real payment processing.
@@ -250,3 +277,11 @@ that remain unrun. For this evidence set, the full local suite completed with
 key). A separate empty database was migrated through `0012_client_action_logs`
 with `alembic upgrade head`; `alembic check` reported `No new upgrade
 operations detected.` Neither command represents a GitHub-hosted CI run.
+
+For the 2026-12-02 browser-origin/realtime compatibility change, the focused
+origin, playlist and room regression command completed with `71 passed`; after
+the final browser-origin and permission-revocation cases were added, the
+complete `cd backend && .venv/bin/python -m pytest -q` run completed with
+`183 passed, 1 warning` on local PostgreSQL 16. The warning is Starlette's
+existing `anyio.abc.BlockingPortal` deprecation. These automated tests do not
+configure a deployment origin or replace joint mobile/web browser acceptance.

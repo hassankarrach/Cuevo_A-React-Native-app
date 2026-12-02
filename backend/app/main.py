@@ -4,6 +4,7 @@ from typing import Callable
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
@@ -28,6 +29,7 @@ from app.auth.email import EmailDelivery, SMTPEmailDelivery
 from app.auth.google import VerifiedGoogleIdentity, verify_google_id_token
 from app.core.config import Settings, get_settings
 from app.core.client_metadata import client_metadata
+from app.core.origins import parse_origin_allowlist
 from app.core.request_limits import ClientActionBodyLimitMiddleware
 
 
@@ -94,6 +96,24 @@ def create_app(
             extra=log_fields,
         )
         return response
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(parse_origin_allowlist(config.http_allowed_origins)),
+        allow_credentials=False,
+        allow_methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=[
+            "Accept",
+            "Authorization",
+            "Content-Type",
+            "X-Client-App-Version",
+            "X-Client-Device",
+            "X-Client-Platform",
+            "X-Request-ID",
+        ],
+        expose_headers=["X-Request-ID"],
+        max_age=600,
+    )
 
     register_exception_handlers(app)
     install_openapi_contract(app)

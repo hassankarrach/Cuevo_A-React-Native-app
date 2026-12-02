@@ -213,8 +213,15 @@ messages do not contain submitted sensitive data.
 ## WebSocket delivery and recovery
 
 Connect to `wss://<api>/api/v1/playlists/{playlistId}/events` with the same
-bearer access token in the `Authorization` header. Tokens are not accepted in
-query strings. An optional `afterRevision` is a decimal revision string.
+bearer access token. Native clients send it in the `Authorization` header.
+An allowlisted browser origin sends the token in the first WebSocket text
+message after opening, as
+`{"type":"auth","accessToken":"<access-token>"}`. The message has a five-second
+timeout and 512-byte maximum; the server validates the existing session and
+resource access before sending any resource data. The browser `Origin` must
+match `WEBSOCKET_ALLOWED_ORIGINS`; a rejected origin closes with `4403`.
+Tokens are not accepted in query strings. An optional `afterRevision` is a
+decimal revision string.
 Unauthorized private subscriptions close with WebSocket code `4404`; invalid
 or expired/revoked credentials close with `4401`. The authenticated session
 and resource access are rechecked before each event; session logout/token

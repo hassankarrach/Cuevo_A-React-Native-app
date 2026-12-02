@@ -25,7 +25,9 @@ from app.auth.dependencies import Principal, current_principal
 from app.auth.models import Account, AuthSession
 from app.auth.rate_limits import RateLimit, client_ip, enforce_rate_limits
 from app.auth.security import keyed_digest, utc_now
+from app.auth.websocket import close_unauthenticated, receive_initial_access_token
 from app.core.audit import log_websocket_connection
+from app.core.origins import parse_origin_allowlist, websocket_origin_allowed
 from app.catalog.models import Song
 from app.db.session import SessionLocal, get_db
 from app.notifications.service import DestinationReference, create_notification
@@ -1568,13 +1570,17 @@ def revoke_room_join_code(
 def _websocket_credentials(
     websocket: WebSocket,
     db: Session,
+    access_token: str | None = None,
 ) -> tuple[UUID, UUID, str] | None:
-    authorization = websocket.headers.get("authorization", "")
-    scheme, _, token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not token or len(token) > 128:
+    if access_token is None:
+        authorization = websocket.headers.get("authorization", "")
+        scheme, _, access_token = authorization.partition(" ")
+        if scheme.lower() != "bearer":
+            return None
+    if not access_token or len(access_token) > 128:
         return None
     digest = keyed_digest(
-        websocket.app.state.settings, "access-token", token.strip()
+        websocket.app.state.settings, "access-token", access_token.strip()
     )
     result = db.execute(
         select(AuthSession, Account)
@@ -1600,11 +1606,31 @@ async def room_events(
     room_id: UUID = Path(alias="roomId"),
     after_revision: str | None = Query(default=None, alias="afterRevision"),
 ) -> None:
+    if not websocket_origin_allowed(
+        websocket.headers.get("origin"),
+        parse_origin_allowlist(websocket.app.state.settings.websocket_allowed_origins),
+    ):
+        await websocket.close(code=4403)
+        return
     if after_revision is not None and not _REVISION_PATTERN.fullmatch(after_revision):
         await websocket.close(code=4400)
         return
+    browser_auth = (
+        "authorization" not in websocket.headers
+        and websocket.headers.get("origin") is not None
+    )
+    if not browser_auth and "authorization" not in websocket.headers:
+        await websocket.close(code=4401)
+        return
+    access_token = None
+    if browser_auth:
+        await websocket.accept()
+        access_token = await receive_initial_access_token(websocket)
+        if access_token is None:
+            await close_unauthenticated(websocket)
+            return
     with SessionLocal() as db:
-        credentials = _websocket_credentials(websocket, db)
+        credentials = _websocket_credentials(websocket, db, access_token)
         if credentials is None:
             await websocket.close(code=4401)
             return
@@ -1623,7 +1649,8 @@ async def room_events(
         access_token_digest,
         int(after_revision) if after_revision is not None else 0,
     )
-    await websocket.accept()
+    if not browser_auth:
+        await websocket.accept()
     log_websocket_connection(
         websocket,
         str(account_id),
