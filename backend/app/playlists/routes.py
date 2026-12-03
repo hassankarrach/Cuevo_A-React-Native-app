@@ -16,6 +16,9 @@ from app.api.errors import APIError
 from app.auth.dependencies import Principal, current_principal
 from app.auth.models import Account, AuthSession
 from app.auth.security import keyed_digest, utc_now
+from app.auth.websocket import close_unauthenticated, receive_initial_access_token
+from app.core.audit import log_websocket_connection
+from app.core.origins import parse_origin_allowlist, websocket_origin_allowed
 from app.db.session import SessionLocal, get_db
 from app.notifications.service import DestinationReference, create_notification
 from app.playlists.models import (
@@ -63,6 +66,8 @@ from app.playlists.service import (
     reorder_entries,
     request_fingerprint,
     require_playlist_read,
+    store_operation_response,
+    stored_operation_response,
 )
 
 
@@ -91,38 +96,33 @@ def _event_dict(event: PlaylistEvent) -> dict[str, object]:
 
 def _emit_after_commit(
     request: Request,
+    db: Session,
     playlist_id: UUID,
     event: dict[str, object],
 ) -> None:
-    db = SessionLocal()
-    try:
-        def authorized(account_id: UUID) -> bool:
-            playlist = get_playlist(db, playlist_id)
-            return playlist is not None and can_read(db, playlist, account_id)
+    def authorized(account_id: UUID) -> bool:
+        playlist = get_playlist(db, playlist_id)
+        return playlist is not None and can_read(db, playlist, account_id)
 
-        def authorized_subscription(
-            subscription: PlaylistSubscription,
-        ) -> bool:
-            auth_session = db.get(
-                AuthSession,
-                subscription.session_id,
-                populate_existing=True,
-            )
-            now = utc_now()
-            if (
-                auth_session is None
-                or auth_session.revoked_at is not None
-                or auth_session.access_expires_at <= now
-                or auth_session.absolute_expires_at <= now
-                or auth_session.access_token_digest
-                != subscription.access_token_digest
-            ):
-                return False
-            return authorized(subscription.account_id)
+    def authorized_subscription(subscription: PlaylistSubscription) -> bool:
+        auth_session = db.get(
+            AuthSession,
+            subscription.session_id,
+            populate_existing=True,
+        )
+        now = utc_now()
+        if (
+            auth_session is None
+            or auth_session.revoked_at is not None
+            or auth_session.access_expires_at <= now
+            or auth_session.absolute_expires_at <= now
+            or auth_session.access_token_digest
+            != subscription.access_token_digest
+        ):
+            return False
+        return authorized(subscription.account_id)
 
-        _hub(request).publish(playlist_id, event, authorized_subscription)
-    finally:
-        db.close()
+    _hub(request).publish(playlist_id, event, authorized_subscription)
 
 
 def _commit_and_emit(
@@ -134,38 +134,35 @@ def _commit_and_emit(
     event_value = _event_dict(event) if event is not None else None
     db.commit()
     if event_value is not None:
-        _emit_after_commit(request, playlist_id, event_value)
+        _emit_after_commit(request, db, playlist_id, event_value)
 
 
 def _emit_deletion_after_commit(
     request: Request,
+    db: Session,
     playlist_id: UUID,
     event: dict[str, object],
     authorized_account_ids: set[UUID],
 ) -> None:
-    db = SessionLocal()
-    try:
-        def authorized(subscription: PlaylistSubscription) -> bool:
-            if subscription.account_id not in authorized_account_ids:
-                return False
-            auth_session = db.get(
-                AuthSession,
-                subscription.session_id,
-                populate_existing=True,
-            )
-            now = utc_now()
-            return (
-                auth_session is not None
-                and auth_session.revoked_at is None
-                and auth_session.access_expires_at > now
-                and auth_session.absolute_expires_at > now
-                and auth_session.access_token_digest
-                == subscription.access_token_digest
-            )
+    def authorized(subscription: PlaylistSubscription) -> bool:
+        if subscription.account_id not in authorized_account_ids:
+            return False
+        auth_session = db.get(
+            AuthSession,
+            subscription.session_id,
+            populate_existing=True,
+        )
+        now = utc_now()
+        return (
+            auth_session is not None
+            and auth_session.revoked_at is None
+            and auth_session.access_expires_at > now
+            and auth_session.absolute_expires_at > now
+            and auth_session.access_token_digest
+            == subscription.access_token_digest
+        )
 
-        _hub(request).publish_deletion(playlist_id, event, authorized)
-    finally:
-        db.close()
+    _hub(request).publish_deletion(playlist_id, event, authorized)
 
 
 def _encode_cursor(after_id: UUID, query: str | None) -> str:
@@ -405,9 +402,15 @@ def add_playlist_entries(
     previous = check_idempotency(
         db, playlist, principal.account.id, body.operation_id, fingerprint
     )
-    if previous is None:
-        assert_expected_revision(playlist, body.expected_revision)
-        add_entries(db, playlist, actor_id=principal.account.id, song_ids=body.song_ids)
+    if previous is not None:
+        response = stored_operation_response(
+            db, playlist, previous, principal.account.id
+        )
+        db.commit()
+        return response
+
+    assert_expected_revision(playlist, body.expected_revision)
+    add_entries(db, playlist, actor_id=principal.account.id, song_ids=body.song_ids)
     _, event = begin_operation(
         db,
         playlist,
@@ -419,6 +422,7 @@ def add_playlist_entries(
         payload={"change": "entries"},
     )
     response = playlist_response(db, playlist, principal.account.id)
+    store_operation_response(db, playlist, body.operation_id, response)
     if event is not None:
         _commit_and_emit(request, db, playlist.id, event)
     else:
@@ -447,9 +451,15 @@ def remove_playlist_entry(
     previous = check_idempotency(
         db, playlist, principal.account.id, body.operation_id, fingerprint
     )
-    if previous is None:
-        assert_expected_revision(playlist, body.expected_revision)
-        remove_entry(db, playlist, entry_id)
+    if previous is not None:
+        response = stored_operation_response(
+            db, playlist, previous, principal.account.id
+        )
+        db.commit()
+        return response
+
+    assert_expected_revision(playlist, body.expected_revision)
+    remove_entry(db, playlist, entry_id)
     _, event = begin_operation(
         db,
         playlist,
@@ -461,6 +471,7 @@ def remove_playlist_entry(
         payload={"change": "entries"},
     )
     response = playlist_response(db, playlist, principal.account.id)
+    store_operation_response(db, playlist, body.operation_id, response)
     if event is not None:
         _commit_and_emit(request, db, playlist.id, event)
     else:
@@ -799,6 +810,7 @@ def delete_playlist(
     db.commit()
     _emit_deletion_after_commit(
         request,
+        db,
         playlist_id,
         deletion_event,
         authorized_accounts,
@@ -809,12 +821,18 @@ def delete_playlist(
 def _websocket_credentials(
     websocket: WebSocket,
     db: Session,
+    access_token: str | None = None,
 ) -> tuple[UUID, UUID, str] | None:
-    authorization = websocket.headers.get("authorization", "")
-    scheme, _, token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not token or len(token) > 128:
+    if access_token is None:
+        authorization = websocket.headers.get("authorization", "")
+        scheme, _, access_token = authorization.partition(" ")
+        if scheme.lower() != "bearer":
+            return None
+    if not access_token or len(access_token) > 128:
         return None
-    digest = keyed_digest(websocket.app.state.settings, "access-token", token.strip())
+    digest = keyed_digest(
+        websocket.app.state.settings, "access-token", access_token.strip()
+    )
     result = db.execute(
         select(AuthSession, Account)
         .join(Account, Account.id == AuthSession.account_id)
@@ -839,11 +857,31 @@ async def playlist_events(
     playlist_id: UUID = Path(alias="playlistId"),
     after_revision: str | None = Query(default=None, alias="afterRevision"),
 ) -> None:
+    if not websocket_origin_allowed(
+        websocket.headers.get("origin"),
+        parse_origin_allowlist(websocket.app.state.settings.websocket_allowed_origins),
+    ):
+        await websocket.close(code=4403)
+        return
     if after_revision is not None and not _REVISION_PATTERN.fullmatch(after_revision):
         await websocket.close(code=4400)
         return
+    browser_auth = (
+        "authorization" not in websocket.headers
+        and websocket.headers.get("origin") is not None
+    )
+    if not browser_auth and "authorization" not in websocket.headers:
+        await websocket.close(code=4401)
+        return
+    access_token = None
+    if browser_auth:
+        await websocket.accept()
+        access_token = await receive_initial_access_token(websocket)
+        if access_token is None:
+            await close_unauthenticated(websocket)
+            return
     with SessionLocal() as db:
-        credentials = _websocket_credentials(websocket, db)
+        credentials = _websocket_credentials(websocket, db, access_token)
         if credentials is None:
             await websocket.close(code=4401)
             return
@@ -861,7 +899,13 @@ async def playlist_events(
         access_token_digest,
         int(after_revision) if after_revision is not None else 0,
     )
-    await websocket.accept()
+    if not browser_auth:
+        await websocket.accept()
+    log_websocket_connection(
+        websocket,
+        str(account_id),
+        "WS /api/v1/playlists/{playlistId}/events",
+    )
     try:
         with SessionLocal() as db:
             playlist = get_playlist(db, playlist_id)

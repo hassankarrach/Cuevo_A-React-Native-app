@@ -217,6 +217,9 @@ class PlaylistOperation(Base):
     request_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
     result_revision: Mapped[int] = mapped_column(Integer, nullable=False)
     result_resource_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
+    result_response: Mapped[dict[str, object] | None] = mapped_column(
+        JSON, nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

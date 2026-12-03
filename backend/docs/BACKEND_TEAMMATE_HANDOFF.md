@@ -311,7 +311,7 @@ Queue behavior visible today:
 - Host can play/pause, seek, skip/remove tracks and end the room; participants can suggest/vote.
 - Ending a room stops local activity. Empty queue shows an explicit empty/not-playing state.
 
-Treat these as the proposed production rules to confirm, not proof of backend enforcement. Define whether played tracks may be suggested again, whether suggesters may remove their own suggestions, and retention/history policy. Vote changes must be transactional with a uniqueness constraint on `(room, queueEntry, user)`. A repeated vote request sets state; it must not increment twice. Lock/cutoff logic must prevent races between voting and playback advancement.
+The owner confirmed the queue/vote rules in [voting.md](voting.md): one settable `-1/0/1` vote per account and queue entry; score is the net sum; ties use insertion order; current tracks cannot be voted on; active duplicates are rejected but a played/removed song may be suggested again; the suggester or host may remove an upcoming entry; and played/removed records plus votes are retained for the room lifetime without exposing history from the queue API. F09 enforces uniqueness and idempotent set operations transactionally. F10 must use the same room-row lock when advancing playback so voting and cutoff cannot race.
 
 Proposed transport:
 
@@ -454,7 +454,7 @@ Existing scope, host-only audio and deferred fetch integration do not need reope
 | Avatar upload | Deferred pending approved durable object-storage and URL/access contract | Provide image-picker payload capabilities and review failure UX when resumed |
 | Verified badge | No badge until a distinct verified-account status exists | Define that status before exposing a badge |
 | Default permissions | Public/everyone defaults and capability response | Fix current private playlist default and unfinished policy UI later |
-| Voting | F09 owns atomic vote/ranking/cutoff; room visibility is separate from eligibility | Confirm downvotes, duplicate/re-suggest; public visitors can read/vote without Join |
+| Voting | F09 implements atomic set/withdraw votes and ranking; room visibility remains separate from eligibility | Public visitors can read/vote without Join; invitee-only licensing and location/time remain disabled pending D-06 gates; F10 must share the queue cutoff lock |
 | Invitations/codes | F08 contract in [rooms.md](./rooms.md): host-only invite/revoke, accepted invite read access, code does not grant private access, 32-symbol alphabet, six characters, 24-hour expiry, rotation/revocation and account/IP throttling | Review invite acceptance and six-character UI integration; a code is required only on explicit redemption |
 | Location/time | Deferred: no policy/evidence field is trusted until D-06 and client evidence limitations are approved | Radius/time rules, consent/denial UX and required native location support |
 | Playback provider | Catalog/provider identity adapter and state protocol | Real-phone SDK feasibility; jointly select provider and account requirements |

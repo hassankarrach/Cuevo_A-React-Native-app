@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from app.auth.schemas import AuthModel
 
@@ -115,6 +115,19 @@ class RoomResponse(AuthModel):
     ended_at: datetime | None
 
 
+class RoomDiscoveryMappingResponse(AuthModel):
+    identifier: UUID
+    room_id: UUID
+
+
+class RoomDiscoveryResponse(AuthModel):
+    room_id: UUID
+    name: str
+    description: str
+    visibility: Visibility
+    status: Literal["active"]
+
+
 class RoomDetailResponse(RoomResponse):
     participants: list[RoomParticipant]
 
@@ -138,3 +151,84 @@ class RoomEventResponse(AuthModel):
 class RoomCodeResponse(AuthModel):
     joined: bool
     room: RoomResponse
+
+
+QueueVoteValue = Literal[-1, 0, 1]
+
+
+class QueueMutation(AuthModel):
+    expected_revision: str = Field(pattern=r"^[1-9][0-9]{0,17}$")
+    operation_id: UUID
+
+
+class QueueSuggestionCreate(QueueMutation):
+    song_id: UUID
+
+
+class QueueVoteSet(QueueMutation):
+    value: QueueVoteValue
+
+
+class QueueEntryResponse(AuthModel):
+    id: UUID
+    song_id: UUID
+    title: str
+    artist: str
+    album: str | None
+    duration_ms: int
+    added_by_account_id: UUID | None
+    insertion_order: int
+    score: int
+    my_vote: QueueVoteValue
+    added_at: datetime
+
+
+class QueueSnapshot(AuthModel):
+    room_id: UUID
+    revision: str
+    current_entry: QueueEntryResponse | None
+    items: list[QueueEntryResponse]
+
+
+PlaybackStatus = Literal["idle", "starting", "playing", "paused", "error", "ended"]
+
+
+class PlaybackMutation(AuthModel):
+    expected_revision: str = Field(pattern=r"^[1-9][0-9]{0,17}$")
+    operation_id: UUID
+
+
+class PlaybackSeek(PlaybackMutation):
+    position_ms: int = Field(ge=0, le=2_147_483_647)
+
+
+class PlaybackCompletion(PlaybackMutation):
+    entry_id: UUID
+    transition_id: UUID
+
+
+class PlaybackAcknowledgement(PlaybackMutation):
+    transition_id: UUID
+    result: Literal["started", "failed"]
+    failure_code: str | None = Field(
+        default=None, pattern=r"^[A-Za-z0-9._-]{1,80}$"
+    )
+
+    @model_validator(mode="after")
+    def validate_failure_code(self) -> "PlaybackAcknowledgement":
+        if self.result == "failed" and self.failure_code is None:
+            raise ValueError("A failure code is required when playback fails.")
+        if self.result == "started" and self.failure_code is not None:
+            raise ValueError("A failure code is only valid for a failed start.")
+        return self
+
+
+class PlaybackSnapshot(AuthModel):
+    room_id: UUID
+    current_entry_id: UUID | None
+    status: PlaybackStatus
+    position_ms: int
+    server_time: datetime
+    revision: str
+    transition_id: UUID | None
+    failure_code: str | None

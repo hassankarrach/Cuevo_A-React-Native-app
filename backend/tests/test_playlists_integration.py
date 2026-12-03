@@ -21,6 +21,7 @@ from app.playlists.models import (
     PlaylistInvitation,
 )
 from app.playlists.service import grant_playlist_edit_license
+from app.subscriptions.service import seed_demo_offers
 
 
 @pytest.fixture
@@ -30,6 +31,8 @@ def playlist_api():
     Base.metadata.create_all(engine)
     with Session(engine) as db:
         seed_demo_catalog(db)
+        seed_demo_offers(db)
+        db.commit()
     delivery = InMemoryEmailDelivery()
     app = create_app(get_settings(), email_delivery=delivery)
     client = TestClient(app, raise_server_exceptions=False)
@@ -320,6 +323,213 @@ def test_default_editing_entries_retries_stale_revisions_and_atomic_validation(
     assert unchanged["entries"] == []
 
 
+def test_offline_playlist_replay_is_idempotent_sequential_and_reauthorized(
+    playlist_api,
+) -> None:
+    client, delivery, engine, _app = playlist_api
+    _owner_id, owner_headers = _create_user(
+        client, delivery, "offline-replay-owner@example.com"
+    )
+    invitee_id, invitee_headers = _create_user(
+        client, delivery, "offline-replay-invitee@example.com"
+    )
+    playlist = _create_playlist(
+        client,
+        owner_headers,
+        name="Offline replay",
+        visibility="private",
+    )
+
+    invitation = client.post(
+        f"/api/v1/playlists/{playlist['id']}/invitations",
+        headers=owner_headers,
+        json={
+            "expectedRevision": "1",
+            "operationId": str(uuid4()),
+            "inviteeAccountId": str(invitee_id),
+        },
+    )
+    assert invitation.status_code == 201, invitation.text
+    accepted = client.post(
+        f"/api/v1/playlists/invitations/{invitation.json()['id']}/respond",
+        headers=invitee_headers,
+        json={
+            "expectedRevision": "2",
+            "operationId": str(uuid4()),
+            "response": "accepted",
+        },
+    )
+    assert accepted.status_code == 200, accepted.text
+
+    song_ids = _catalog_song_ids(engine)
+    first_operation = {
+        "expectedRevision": "3",
+        "operationId": str(uuid4()),
+        "songIds": [str(song_ids[0])],
+    }
+    added = client.post(
+        f"/api/v1/playlists/{playlist['id']}/entries",
+        headers=invitee_headers,
+        json=first_operation,
+    )
+    assert added.status_code == 200, added.text
+    assert added.json()["revision"] == "4"
+    entry_id = added.json()["entries"][0]["id"]
+
+    retry = client.post(
+        f"/api/v1/playlists/{playlist['id']}/entries",
+        headers=invitee_headers,
+        json=first_operation,
+    )
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["revision"] == "4"
+    assert [entry["id"] for entry in retry.json()["entries"]] == [entry_id]
+
+    reused_operation = {
+        **first_operation,
+        "songIds": [str(song_ids[1])],
+    }
+    conflicting_retry = client.post(
+        f"/api/v1/playlists/{playlist['id']}/entries",
+        headers=invitee_headers,
+        json=reused_operation,
+    )
+    assert conflicting_retry.status_code == 409
+    assert conflicting_retry.json()["error"]["code"] == "IDEMPOTENCY_CONFLICT"
+
+    second_operation = {
+        "expectedRevision": retry.json()["revision"],
+        "operationId": str(uuid4()),
+        "songIds": [str(song_ids[1])],
+    }
+    second_add = client.post(
+        f"/api/v1/playlists/{playlist['id']}/entries",
+        headers=invitee_headers,
+        json=second_operation,
+    )
+    assert second_add.status_code == 200, second_add.text
+    assert second_add.json()["revision"] == "5"
+
+    add_retry_after_later_operation = client.post(
+        f"/api/v1/playlists/{playlist['id']}/entries",
+        headers=invitee_headers,
+        json=first_operation,
+    )
+    assert add_retry_after_later_operation.status_code == 200
+    assert add_retry_after_later_operation.json()["revision"] == "4"
+    assert [
+        entry["id"] for entry in add_retry_after_later_operation.json()["entries"]
+    ] == [entry_id]
+    current_after_add_retry = client.get(
+        f"/api/v1/playlists/{playlist['id']}", headers=invitee_headers
+    )
+    assert current_after_add_retry.json()["revision"] == "5"
+    assert [
+        entry["songId"] for entry in current_after_add_retry.json()["entries"]
+    ] == [str(song_ids[0]), str(song_ids[1])]
+
+    remove_operation = {
+        "expectedRevision": second_add.json()["revision"],
+        "operationId": str(uuid4()),
+    }
+    removed = client.request(
+        "DELETE",
+        f"/api/v1/playlists/{playlist['id']}/entries/{entry_id}",
+        headers=invitee_headers,
+        json=remove_operation,
+    )
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["revision"] == "6"
+    assert [entry["songId"] for entry in removed.json()["entries"]] == [
+        str(song_ids[1])
+    ]
+
+    third_add = client.post(
+        f"/api/v1/playlists/{playlist['id']}/entries",
+        headers=invitee_headers,
+        json={
+            "expectedRevision": removed.json()["revision"],
+            "operationId": str(uuid4()),
+            "songIds": [str(song_ids[2])],
+        },
+    )
+    assert third_add.status_code == 200, third_add.text
+    assert third_add.json()["revision"] == "7"
+
+    remove_retry = client.request(
+        "DELETE",
+        f"/api/v1/playlists/{playlist['id']}/entries/{entry_id}",
+        headers=invitee_headers,
+        json=remove_operation,
+    )
+    assert remove_retry.status_code == 200, remove_retry.text
+    assert remove_retry.json()["revision"] == "6"
+    assert [entry["songId"] for entry in remove_retry.json()["entries"]] == [
+        str(song_ids[1])
+    ]
+    current_after_remove_retry = client.get(
+        f"/api/v1/playlists/{playlist['id']}", headers=invitee_headers
+    )
+    assert current_after_remove_retry.json()["revision"] == "7"
+    assert [
+        entry["songId"] for entry in current_after_remove_retry.json()["entries"]
+    ] == [str(song_ids[1]), str(song_ids[2])]
+
+    stale_operation = {
+        "expectedRevision": "4",
+        "operationId": str(uuid4()),
+        "songIds": [str(song_ids[2])],
+    }
+    stale_add = client.post(
+        f"/api/v1/playlists/{playlist['id']}/entries",
+        headers=invitee_headers,
+        json=stale_operation,
+    )
+    assert stale_add.status_code == 409
+    assert stale_add.json()["error"]["code"] == "REVISION_CONFLICT"
+    assert stale_add.json()["error"]["details"]["currentRevision"] == "7"
+    authorized_snapshot = client.get(
+        f"/api/v1/playlists/{playlist['id']}", headers=invitee_headers
+    )
+    assert authorized_snapshot.status_code == 200
+    assert authorized_snapshot.json()["revision"] == "7"
+
+    revoked = client.request(
+        "DELETE",
+        f"/api/v1/playlists/{playlist['id']}/invitations/{invitation.json()['id']}",
+        headers=owner_headers,
+        json={"expectedRevision": "7", "operationId": str(uuid4())},
+    )
+    assert revoked.status_code == 200, revoked.text
+    unauthorized_retry = client.post(
+        f"/api/v1/playlists/{playlist['id']}/entries",
+        headers=invitee_headers,
+        json=first_operation,
+    )
+    assert unauthorized_retry.status_code == 404
+    assert unauthorized_retry.json()["error"]["code"] == "NOT_FOUND"
+    assert client.get(
+        f"/api/v1/playlists/{playlist['id']}",
+        headers=invitee_headers,
+    ).status_code == 404
+
+    deleted = client.request(
+        "DELETE",
+        f"/api/v1/playlists/{playlist['id']}",
+        headers=owner_headers,
+        json={"expectedRevision": "8", "operationId": str(uuid4())},
+    )
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json()["deleted"] is True
+    deleted_retry = client.post(
+        f"/api/v1/playlists/{playlist['id']}/entries",
+        headers=owner_headers,
+        json=first_operation,
+    )
+    assert deleted_retry.status_code == 404
+    assert deleted_retry.json()["error"]["code"] == "NOT_FOUND"
+
+
 def test_owner_only_and_licensed_invited_edit_policy_enforcement(playlist_api) -> None:
     client, delivery, engine, _app = playlist_api
     owner_id, owner_headers = _create_user(
@@ -591,6 +801,150 @@ def test_revoking_private_access_closes_authorized_websocket(playlist_api) -> No
             json={"expectedRevision": "3", "operationId": str(uuid4())},
         )
         assert revoked.status_code == 200
+        with pytest.raises(WebSocketDisconnect):
+            websocket.receive_json()
+
+
+def test_browser_websocket_auth_checks_origin_permissions_recovery_and_logout(
+    playlist_api,
+) -> None:
+    client, delivery, _engine, app = playlist_api
+    _owner_id, owner_headers = _create_user(
+        client, delivery, "playlist-browser-ws-owner@example.com"
+    )
+    viewer_id, viewer_headers = _create_user(
+        client, delivery, "playlist-browser-ws-viewer@example.com"
+    )
+    public = _create_playlist(client, owner_headers, name="Browser shared list")
+    private = _create_playlist(
+        client,
+        owner_headers,
+        name="Browser private list",
+        visibility="private",
+    )
+    origin_headers = {"Origin": "https://web.example"}
+    app.state.settings = app.state.settings.model_copy(
+        update={"websocket_allowed_origins": ""}
+    )
+    with pytest.raises(WebSocketDisconnect) as unconfigured_origin:
+        with client.websocket_connect(
+            f"/api/v1/playlists/{public['id']}/events",
+            headers=origin_headers,
+        ):
+            pass
+    assert unconfigured_origin.value.code == 4403
+
+    app.state.settings = app.state.settings.model_copy(
+        update={"websocket_allowed_origins": "https://web.example"}
+    )
+    access_token = viewer_headers["Authorization"].removeprefix("Bearer ")
+
+    with pytest.raises(WebSocketDisconnect) as rejected_origin:
+        with client.websocket_connect(
+            f"/api/v1/playlists/{public['id']}/events",
+            headers={"Origin": "https://blocked.example"},
+        ):
+            pass
+    assert rejected_origin.value.code == 4403
+
+    with client.websocket_connect(
+        f"/api/v1/playlists/{public['id']}/events",
+        headers=origin_headers,
+    ) as websocket:
+        websocket.send_json({"type": "auth", "accessToken": "invalid-access-token"})
+        with pytest.raises(WebSocketDisconnect) as invalid_browser_token:
+            websocket.receive_json()
+    assert invalid_browser_token.value.code == 4401
+
+    with client.websocket_connect(
+        f"/api/v1/playlists/{private['id']}/events",
+        headers=origin_headers,
+    ) as websocket:
+        websocket.send_json({"type": "auth", "accessToken": access_token})
+        with pytest.raises(WebSocketDisconnect) as denied_private_access:
+            websocket.receive_json()
+    assert denied_private_access.value.code == 4404
+
+    invitation = client.post(
+        f"/api/v1/playlists/{private['id']}/invitations",
+        headers=owner_headers,
+        json={
+            "expectedRevision": "1",
+            "operationId": str(uuid4()),
+            "inviteeAccountId": str(viewer_id),
+        },
+    )
+    assert invitation.status_code == 201
+    accepted = client.post(
+        f"/api/v1/playlists/invitations/{invitation.json()['id']}/respond",
+        headers=viewer_headers,
+        json={
+            "expectedRevision": "2",
+            "operationId": str(uuid4()),
+            "response": "accepted",
+        },
+    )
+    assert accepted.status_code == 200
+    with client.websocket_connect(
+        f"/api/v1/playlists/{private['id']}/events?afterRevision=3",
+        headers=origin_headers,
+    ) as websocket:
+        websocket.send_json({"type": "auth", "accessToken": access_token})
+        revoked = client.request(
+            "DELETE",
+            f"/api/v1/playlists/{private['id']}/invitations/{invitation.json()['id']}",
+            headers=owner_headers,
+            json={"expectedRevision": "3", "operationId": str(uuid4())},
+        )
+        assert revoked.status_code == 200
+        with pytest.raises(WebSocketDisconnect):
+            websocket.receive_json()
+
+    with client.websocket_connect(
+        f"/api/v1/playlists/{public['id']}/events?afterRevision=1",
+        headers=origin_headers,
+    ) as websocket:
+        websocket.send_json({"type": "auth", "accessToken": access_token})
+        updated = client.patch(
+            f"/api/v1/playlists/{public['id']}",
+            headers=owner_headers,
+            json={
+                "expectedRevision": "1",
+                "operationId": str(uuid4()),
+                "name": "Browser shared list updated",
+            },
+        )
+        assert updated.status_code == 200
+        event = websocket.receive_json()
+        assert event["type"] == "playlist.updated"
+        assert event["revision"] == "2"
+
+    with client.websocket_connect(
+        f"/api/v1/playlists/{public['id']}/events?afterRevision=1",
+        headers=origin_headers,
+    ) as websocket:
+        websocket.send_json({"type": "auth", "accessToken": access_token})
+        resync = websocket.receive_json()
+        assert resync["type"] == "playlist.resync_required"
+        assert resync["revision"] == "2"
+
+    with client.websocket_connect(
+        f"/api/v1/playlists/{public['id']}/events?afterRevision=2",
+        headers=origin_headers,
+    ) as websocket:
+        websocket.send_json({"type": "auth", "accessToken": access_token})
+        logout = client.post("/api/v1/auth/logout", headers=viewer_headers)
+        assert logout.status_code == 204
+        updated_again = client.patch(
+            f"/api/v1/playlists/{public['id']}",
+            headers=owner_headers,
+            json={
+                "expectedRevision": "2",
+                "operationId": str(uuid4()),
+                "name": "After browser logout",
+            },
+        )
+        assert updated_again.status_code == 200
         with pytest.raises(WebSocketDisconnect):
             websocket.receive_json()
 

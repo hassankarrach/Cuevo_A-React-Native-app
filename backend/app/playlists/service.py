@@ -26,6 +26,7 @@ from app.playlists.schemas import (
     PlaylistPermissions,
     PlaylistResponse,
 )
+from app.subscriptions.service import account_has_capability
 
 
 def not_found() -> APIError:
@@ -85,18 +86,21 @@ def can_use_invited_edit_policy(
     now: datetime | None = None,
 ) -> bool:
     moment = now or utc_now()
-    return (
-        db.scalar(
-            select(PlaylistEditLicense.id).where(
-                PlaylistEditLicense.account_id == owner_account_id,
-                PlaylistEditLicense.license_key == "playlist_invited_edit",
-                or_(
-                    PlaylistEditLicense.expires_at.is_(None),
-                    PlaylistEditLicense.expires_at > moment,
-                ),
-            )
+    licensed = db.scalar(
+        select(PlaylistEditLicense.id).where(
+            PlaylistEditLicense.account_id == owner_account_id,
+            PlaylistEditLicense.license_key == "playlist_invited_edit",
+            or_(
+                PlaylistEditLicense.expires_at.is_(None),
+                PlaylistEditLicense.expires_at > moment,
+            ),
         )
-        is not None
+    )
+    return licensed is not None or account_has_capability(
+        db,
+        owner_account_id,
+        "playlist_invited_edit",
+        now=moment,
     )
 
 
@@ -272,6 +276,47 @@ def check_idempotency(
             "The operation ID was already used for a different request.",
         )
     return previous
+
+
+def stored_operation_response(
+    db: Session,
+    playlist: Playlist,
+    operation: PlaylistOperation,
+    viewer_id: UUID,
+) -> PlaylistResponse:
+    if operation.result_response is None:
+        response = playlist_response(db, playlist, viewer_id)
+        operation.result_response = response.model_dump(
+            mode="json", by_alias=True
+        )
+        return response
+    response = PlaylistResponse.model_validate(operation.result_response)
+    return response.model_copy(
+        update={
+            "permissions": PlaylistPermissions(
+                can_read=can_read(db, playlist, viewer_id),
+                can_edit=can_edit(db, playlist, viewer_id),
+                can_manage=playlist.owner_account_id == viewer_id,
+            )
+        }
+    )
+
+
+def store_operation_response(
+    db: Session,
+    playlist: Playlist,
+    operation_id: UUID,
+    response: PlaylistResponse,
+) -> None:
+    operation = db.scalar(
+        select(PlaylistOperation).where(
+            PlaylistOperation.playlist_id == playlist.id,
+            PlaylistOperation.operation_id == operation_id,
+        )
+    )
+    if operation is None:
+        raise RuntimeError("The playlist operation record was not created.")
+    operation.result_response = response.model_dump(mode="json", by_alias=True)
 
 
 def begin_operation(

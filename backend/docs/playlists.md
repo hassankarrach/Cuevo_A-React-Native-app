@@ -119,8 +119,12 @@ validates authorization and revision, applies the operation atomically, records
 the operation/event, increments the revision, and commits before publishing.
 Reusing an operation ID with different actor or request data returns
 `409 IDEMPOTENCY_CONFLICT`. Identical retries do not apply twice. Operation
-deduplication is retained while the playlist exists; deletion retries use the
-owner-scoped deletion receipt.
+deduplication is retained while the playlist exists; add/remove retries return
+their original operation snapshot, with permissions recomputed from current
+authorization. Deletion retries use the owner-scoped deletion receipt.
+Operation records created before this response field was introduced have no
+historical response to recover; their first retry returns and records the
+current authorized snapshot for subsequent retries.
 
 | Method and path | Request fields | Permission |
 | --- | --- | --- |
@@ -146,6 +150,45 @@ Stale revisions return `409 REVISION_CONFLICT` with a safe
 `details.currentRevision`; clients fetch the authorized snapshot and explicitly
 resolve/retry rather than replacing the full playlist.
 
+## Offline playlist replay
+
+The backend does not expose a separate offline-sync endpoint or delta feed.
+After reconnect, fetch the current authorized snapshot and replay queued edits
+through the existing add-entry and remove-entry routes. The initial offline
+write scope is adding/removing known catalog songs; do not queue reordering,
+live votes, or music downloads. Prefer one song per add operation so each
+acknowledgement supplies the exact revision for the next dependent operation.
+
+Each write uses a new UUID `operationId`, the current `expectedRevision`, and
+stable catalog song or playlist-entry IDs. Persist the exact request until it
+is acknowledged. If the response is lost, retry the same operation ID and
+identical request; the server returns the original add/remove operation
+snapshot without applying it again. The replay still rechecks the current
+session, read/edit permissions and applicable entitlement; only the response
+permissions are refreshed, not the historical playlist contents. Reusing an
+operation ID with a different actor or request returns
+`409 IDEMPOTENCY_CONFLICT`. Operation records are retained for the lifetime of
+the playlist, not for a time-based window. Deleting the playlist cascades its
+operation records, after which requests return the same privacy-safe
+`404 NOT_FOUND` as any inaccessible playlist. Catalog songs referenced by
+existing entries cannot be deleted.
+
+Replay is strictly sequential. Use the revision in each successful response
+for the next queued write. On `409 REVISION_CONFLICT`, stop dependent writes,
+fetch the latest snapshot only if the caller is still authorized, and require
+the user to review/resolve the conflict; do not silently change revisions,
+reorder or discard queued work. `404 NOT_FOUND` may mean the playlist was
+deleted or private access was revoked. `404 SONG_NOT_FOUND` means an add
+references an unavailable catalog ID. Reauthentication is required after
+`401`; cached permissions or credentials never authorize a replay. The client
+must isolate queued data by account and clear it on logout/account switch.
+The backend checks current session, playlist visibility, edit permission and
+any applicable entitlement on every request.
+The optional `playlist_invited_edit` capability is evaluated from the owner's
+current server-side offer when a queued collaborator edit is replayed; a
+downgrade before replay causes the edit to fail without changing existing
+playlist content. See the [subscription contract](./subscriptions.md).
+
 Other stable errors:
 
 | Status | Code | Meaning |
@@ -170,8 +213,15 @@ messages do not contain submitted sensitive data.
 ## WebSocket delivery and recovery
 
 Connect to `wss://<api>/api/v1/playlists/{playlistId}/events` with the same
-bearer access token in the `Authorization` header. Tokens are not accepted in
-query strings. An optional `afterRevision` is a decimal revision string.
+bearer access token. Native clients send it in the `Authorization` header.
+An allowlisted browser origin sends the token in the first WebSocket text
+message after opening, as
+`{"type":"auth","accessToken":"<access-token>"}`. The message has a five-second
+timeout and 512-byte maximum; the server validates the existing session and
+resource access before sending any resource data. The browser `Origin` must
+match `WEBSOCKET_ALLOWED_ORIGINS`; a rejected origin closes with `4403`.
+Tokens are not accepted in query strings. An optional `afterRevision` is a
+decimal revision string.
 Unauthorized private subscriptions close with WebSocket code `4404`; invalid
 or expired/revoked credentials close with `4401`. The authenticated session
 and resource access are rechecked before each event; session logout/token

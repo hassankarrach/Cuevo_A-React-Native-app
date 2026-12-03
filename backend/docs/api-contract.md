@@ -14,6 +14,11 @@ contract are implemented under `/api/v1` and documented in
 rules are not approved merely because they appear here or in generated
 OpenAPI. Preserve `GET /health`; it remains outside the `/api/v1` product
 namespace and retains its current readiness response.
+The Music Track Vote queue, score/ranking semantics, mutation revisions,
+eligibility boundary and queue realtime invalidations are documented in the
+[voting contract](./voting.md).
+Authenticated client-action ingestion and safe request logs are documented in
+the [security and operations guide](./security-and-operations.md).
 
 ## HTTP and JSON conventions
 
@@ -31,6 +36,26 @@ namespace and retains its current readiness response.
 These are proposed wire conventions, not a promise that every product DTO or
 route already exists. Date-only values, limits, cursor expiry, retry retention,
 and individual resource permissions require review with the frontend teammate.
+
+## Client actions
+
+`POST /api/v1/actions` requires a bearer access token and accepts exactly one
+allowlisted `actionName`, `platform` (`ios` or `android`), `deviceModel` (1–64
+restricted characters), and `appVersion` (1–48 restricted characters).
+Unknown fields are rejected, the complete body is limited to 1,024 bytes, and
+account/IP submission limits are enforced. The response contains a server
+`eventId` and server `receivedAt`. The authenticated account and internal
+request ID are derived by the backend; clients cannot supply them. No arbitrary
+event payload is accepted. Platform/device/version values are untrusted
+diagnostic declarations and never affect authentication, authorization, roles,
+entitlements, or policy decisions.
+
+Mobile requests should also send `X-Client-Platform`, `X-Client-Device`, and
+`X-Client-App-Version` headers so the backend request audit includes the
+metadata for all HTTP actions and WebSocket connections. The request ID header
+is a correlation value, not an actor or authorization credential. Current
+action names and client-coverage limitations are listed in the
+[security and operations guide](./security-and-operations.md).
 
 ## Public song catalog
 

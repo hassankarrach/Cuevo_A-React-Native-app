@@ -6,6 +6,8 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
+from app.core.origins import parse_origin_allowlist
+
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
@@ -31,6 +33,8 @@ AUTH_RATE_LIMIT_FIELDS = {
     "google-link-ip-15m": "auth_rate_limit_google_link_ip_15m",
     "google-unlink-account-15m": "auth_rate_limit_google_unlink_account_15m",
     "google-unlink-ip-15m": "auth_rate_limit_google_unlink_ip_15m",
+    "client-action-account-minute": "client_action_rate_limit_account_minute",
+    "client-action-ip-minute": "client_action_rate_limit_ip_minute",
 }
 
 
@@ -44,6 +48,8 @@ class Settings(BaseSettings):
     email_from_address: str = "no-reply@cuevo.local"
     google_ios_client_id: str | None = None
     google_server_client_id: str | None = None
+    http_allowed_origins: str = ""
+    websocket_allowed_origins: str = ""
     auth_rate_limit_register_ip_hour: int = Field(default=5, ge=1, le=1000)
     auth_rate_limit_login_email_15m: int = Field(default=5, ge=1, le=1000)
     auth_rate_limit_login_ip_15m: int = Field(default=10, ge=1, le=1000)
@@ -67,6 +73,8 @@ class Settings(BaseSettings):
     auth_rate_limit_google_link_ip_15m: int = Field(default=10, ge=1, le=1000)
     auth_rate_limit_google_unlink_account_15m: int = Field(default=5, ge=1, le=1000)
     auth_rate_limit_google_unlink_ip_15m: int = Field(default=10, ge=1, le=1000)
+    client_action_rate_limit_account_minute: int = Field(default=120, ge=1, le=1000)
+    client_action_rate_limit_ip_minute: int = Field(default=1200, ge=1, le=10000)
 
     model_config = SettingsConfigDict(
         env_file=BACKEND_DIR / ".env",
@@ -110,6 +118,16 @@ class Settings(BaseSettings):
         normalized = value.strip()
         return normalized or None
 
+    @field_validator("http_allowed_origins", "websocket_allowed_origins")
+    @classmethod
+    def validate_origin_allowlist(cls, value: str) -> str:
+        try:
+            return ",".join(parse_origin_allowlist(value))
+        except ValueError as exc:
+            raise ValueError(
+                "HTTP and WebSocket origin allowlists must contain exact HTTP(S) origins."
+            ) from exc
+
     @model_validator(mode="after")
     def require_isolated_test_database(self) -> "Settings":
         if self.environment == "production":
@@ -121,7 +139,7 @@ class Settings(BaseSettings):
             ]
             if changed_limits:
                 raise ValueError(
-                    "Authentication rate limits cannot be overridden in production"
+                    "Authentication and client-action rate limits cannot be overridden in production"
                 )
             raise ValueError(
                 "Production email delivery is not configured; approve a delivery adapter"

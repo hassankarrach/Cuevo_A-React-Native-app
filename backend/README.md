@@ -6,9 +6,9 @@ React Native/Expo frontend.
 
 ## Requirements
 
-- Python 3.12 (the pinned dependencies were verified on this version)
+- Python 3.12 (the supported backend runtime)
 - Docker with Docker Compose (recommended for PostgreSQL)
-- PostgreSQL 16 if running PostgreSQL directly instead of Docker
+- PostgreSQL 16 (the supported database version)
 
 ## Linux/macOS setup
 
@@ -107,12 +107,53 @@ durable PostgreSQL storage, validated JPEG/PNG/WebP bytes, a 2 MiB cap, and
 profile-privacy-gated reads. Room lifecycle, public/private discovery,
 membership, host-managed invitations, protected six-character join codes and
 revisioned WebSocket invalidations are implemented in the
-[room contract](docs/rooms.md); vote eligibility remains separate from
-visibility, with licensed/location-time policies not yet enabled.
+[room contract](docs/rooms.md). The Music Track Vote queue supports atomic
+suggestions, set/withdraw votes, server-ranked snapshots and committed queue
+invalidations; score/order, operation IDs, eligibility, conflicts and playback
+cutoff boundaries are specified in the
+[voting contract](docs/voting.md). Public/everyone and private accepted-invite
+access follow F08; invitee-only voting remains blocked pending a distinct
+room-policy license, and location/time voting remains unresolved under D-06.
+The same API supports a separately owned responsive web client through
+explicit browser origin allowlists. Configure `HTTP_ALLOWED_ORIGINS` and
+`WEBSOCKET_ALLOWED_ORIGINS` in the backend environment before browser
+acceptance; blank values deny browser origins. HTTP uses non-credentialed
+CORS and WebSockets check the exact `Origin`. The existing bearer account and
+resource permissions remain authoritative; see the
+[auth lifecycle](docs/auth-lifecycle.md), [playlist contract](docs/playlists.md),
+[room contract](docs/rooms.md) and
+[security/operations guide](docs/security-and-operations.md). The frontend
+owns token storage, web UI and browser playback. No actual local/evaluation
+origin is approved or configured by this backend change.
+Host-managed nearby-room discovery uses persisted opaque UUIDv4 identifiers
+with assignment, rotation, revocation and automatic room-end invalidation.
+Authenticated lookups are rate-limited and return minimal room metadata only
+after ordinary room access checks; see the discovery API and hardware
+limitations in the [room contract](docs/rooms.md). BLE scanning and broadcast
+remain frontend/device work, and backend tests do not establish hardware
+acceptance.
+Host-authorized playback commands, shared revisioned snapshots, idempotent
+completion and committed realtime invalidations are implemented as a
+provider-neutral state contract; see the
+[playback contract](docs/playback.md). No provider SDK, playable catalog ID,
+mobile integration, or real-device audio proof is included, so playback is not
+end-to-end complete under D-08.
+Persistent server-side Free/Plus demonstration switching is available under
+`/api/v1/subscriptions`. Plus only enables the optional invited-only playlist
+editing policy; no mandatory feature is paywalled, and no payment or paid
+activation is processed. Offers have no price/currency fields. See the
+[subscription contract](docs/subscriptions.md) for lifecycle, idempotency,
+expiry, replay authorization and exact response shapes.
 See the [API contract](docs/api-contract.md) for the shared envelope and
 remaining approval boundaries. The [playlist and realtime contract](docs/playlists.md)
 documents CRUD/search, policy and invitation authorization, revisioned
-operations, idempotency, WebSocket events and snapshot resynchronization.
+operations, idempotency, WebSocket events and snapshot resynchronization. Its
+offline-playlist contract reuses the authorized snapshot and existing add/remove
+routes for ordered replay; client-side persistent cache, outbox, account
+isolation and restart/recovery UX are not implemented here. Offline reordering,
+live votes and music downloads are unsupported. Bonus acceptance remains
+gated on mandatory acceptance, and backend tests do not establish client
+restart behavior.
 Authenticated in-app notifications provide recipient-scoped durable unread/read
 state and typed resource references. F07 and F08 produce notifications for
 playlist/room invitation changes. The API does not send OS push notifications
@@ -146,7 +187,11 @@ served, and no playback SDK is included.
 | `EMAIL_FROM_ADDRESS` | No | Local message sender; defaults to `no-reply@cuevo.local` |
 | `GOOGLE_IOS_CLIENT_ID` | No | Public iOS OAuth client ID used to validate Google `azp` when present |
 | `GOOGLE_SERVER_CLIENT_ID` | No | Public server OAuth client ID used as the Google ID-token audience |
+| `HTTP_ALLOWED_ORIGINS` | No | Comma-separated exact HTTP(S) origins allowed by non-credentialed HTTP CORS; empty denies browser origins |
+| `WEBSOCKET_ALLOWED_ORIGINS` | No | Comma-separated exact HTTP(S) origins allowed to open browser WebSockets; empty denies browser origins |
 | `AUTH_RATE_LIMIT_*` | No | Development/test-only per-window request maxima (1–1000); defaults match the production policy |
+| `CLIENT_ACTION_RATE_LIMIT_ACCOUNT_MINUTE` | No | Client-action submissions per authenticated account per minute (default 120) |
+| `CLIENT_ACTION_RATE_LIMIT_IP_MINUTE` | No | Client-action submissions per IP per minute (default 1200) |
 
 Example values in `.env.example` contain development-only placeholder
 credentials. The application fails startup configuration if `DATABASE_URL` is
@@ -157,6 +202,24 @@ The example `AUTH_SECRET_KEY` is a placeholder and must be replaced with a
 fresh local value. `ENVIRONMENT=production` is intentionally rejected until a
 production email delivery adapter is approved; the current SMTP adapter is for
 local Mailpit only.
+
+Origin values are exact origins only, with no wildcard, path, query, user info
+or credentials. Enter comma-separated values such as
+`http://localhost:3000,https://web.example` after confirming the actual local
+or evaluation URLs with the frontend/operator; this example is illustrative,
+not an approved deployment list. Configure HTTP and WebSocket allowlists
+separately, normally with the same browser origins. An absent WebSocket
+`Origin` remains allowed for native clients; any supplied origin must match the
+WebSocket allowlist. CORS is not authentication: all protected routes still
+require the existing bearer access token and resource authorization.
+
+The backend has no production-ready deployment profile. Production startup
+fails closed; do not disable that guard or use example credentials. Configure
+secret values through a deployment secret manager only after the email adapter,
+TLS/proxy trust, log retention, backup/restore and rate-limit topology are
+approved. Application logs contain only structured route/status/request and
+validated client metadata, never request bodies, authorization headers or
+query values. See [security and operations](docs/security-and-operations.md).
 
 ## PostgreSQL without Docker
 
@@ -212,7 +275,14 @@ genre, and provider-record tables; it does not seed metadata.
 `0007_notifications` adds durable recipient-scoped notification records and
 idempotency keys; it creates no sample notifications. `0008_playlists` adds
 collaborative playlists and `0009_rooms` adds rooms, memberships, invitations,
-join-code digests and revisioned room events. Migrations never seed demo data.
+join-code digests and revisioned room events. `0010_music_track_vote` adds
+queue/vote operations; `0011_host_playback_state` adds host-authoritative
+playback state; `0012_client_action_logs` adds authenticated, bounded
+client-action records; `0013_demo_subscriptions` adds demonstration offers and
+account plan state; `0014_playlist_operation_responses` stores original
+add/remove results for safe retries and widens Alembic's version column for
+the descriptive revision ID; `0015_room_discovery_mappings` adds unique,
+revocable room discovery identifiers. Migrations never seed demo data.
 
 ## Tests
 
@@ -231,6 +301,11 @@ active challenge codes.
 
 See the [auth lifecycle guide](docs/auth-lifecycle.md) for local Mailpit,
 migration, request examples, and rate-limit policy. See
+[security and operations](docs/security-and-operations.md) for action/log
+coverage, the D-01 load-test scope, environment choices, CI and measured
+performance methodology/results. The repository has no configured Python
+linter or type checker; CI runs PostgreSQL migration consistency and the
+backend test suite, without claiming unsupported checks. See
 [profile/friendship contract](docs/profile-and-friendship.md) for profile
 limits/privacy, friendship transitions, and disposable integration-test
 accounts. See the [room lifecycle/access contract](docs/rooms.md) for
@@ -247,10 +322,14 @@ approved static metadata source, field mapping, import commands, stable IDs,
 and search contract. Apple metadata records do not provide playable audio or
 an artwork license.
 
-The current 125-test backend suite passed on Python 3.13.1 against isolated
-PostgreSQL 16. Migration `0006_song_catalog` was applied from an empty
-database, and Alembic reported no model/schema drift. Python 3.12 remains the
-documented baseline; the handoff reports dependency-installation failure on
-Python 3.14, which remains unverified. See
+The previous F11 verification recorded 163 tests passing locally on Python
+3.13.1 against isolated PostgreSQL 16, a fresh database migrated through
+`0012_client_action_logs`, and no Alembic model/schema drift. For the
+2026-12-02 browser-origin/realtime compatibility change, the complete backend
+suite passed with 183 tests and one existing Starlette deprecation warning
+against the isolated local PostgreSQL test database. This automated backend
+evidence does not establish a joint browser demo or responsive web acceptance.
+CI is configured for the supported Python 3.12 and PostgreSQL 16 versions; a
+GitHub-hosted CI run remains pending. Python 3.14 is unverified. See
 [foundation verification](docs/foundation-verification.md) for the recorded
 environment checks.
