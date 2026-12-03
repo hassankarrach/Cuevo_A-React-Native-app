@@ -15,7 +15,11 @@ from app.catalog.models import Song, SongGenre, SongProviderRecord
 
 CATALOG_NAMESPACE = UUID("13c0f1b3-82a9-4e31-bcad-e57c9397eaa1")
 CATALOG_DATA_PATH = Path(__file__).resolve().parents[2] / "data" / "songs.json"
+AUDIUS_DEMO_DATA_PATH = (
+    Path(__file__).resolve().parents[2] / "data" / "audius_demo_songs.json"
+)
 DEMO_CATALOG_TRACK_IDS = frozenset({"1538003843", "696886431", "1102337226"})
+DEMO_AUDIUS_TRACK_IDS = frozenset({"yNxE28E", "z2Jgq", "ZGYRq"})
 
 
 @dataclass(frozen=True)
@@ -252,14 +256,26 @@ def seed_catalog_records(
 
 
 def seed_demo_catalog(db: Session) -> CatalogSeedResult:
-    records = [
+    apple_records = [
         record
         for record in load_catalog()
         if record.provider_track_id in DEMO_CATALOG_TRACK_IDS
     ]
-    if len(records) != len(DEMO_CATALOG_TRACK_IDS):
+    if len(apple_records) != len(DEMO_CATALOG_TRACK_IDS):
         raise ValueError("The approved catalog source is missing a demo fixture record")
-    return seed_catalog_records(db, records)
+
+    audius_records = [
+        record
+        for record in load_catalog(AUDIUS_DEMO_DATA_PATH)
+        if record.provider_track_id in DEMO_AUDIUS_TRACK_IDS
+    ]
+    if (
+        len(audius_records) != len(DEMO_AUDIUS_TRACK_IDS)
+        or any(record.provider_name != "Audius" for record in audius_records)
+    ):
+        raise ValueError("The Audius demo source is missing a valid fixture record")
+
+    return seed_catalog_records(db, [*apple_records, *audius_records])
 
 
 def search_filter_fingerprint(query: str | None, genre: str | None) -> str:

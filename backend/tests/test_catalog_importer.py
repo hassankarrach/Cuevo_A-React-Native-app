@@ -6,6 +6,7 @@ import pytest
 
 from app.catalog.importer import (
     CATALOG_NAMESPACE,
+    DEMO_AUDIUS_TRACK_IDS,
     load_catalog,
     normalize_catalog_record,
 )
@@ -39,6 +40,23 @@ def test_approved_artifact_has_40_normalized_provider_records() -> None:
     assert len({record.id for record in records}) == 40
     assert len({(record.provider_name.casefold(), record.provider_track_id) for record in records}) == 40
     assert all(record.reference_url.startswith("https://") for record in records)
+
+
+def test_audius_demo_fixture_has_expected_metadata_and_stable_ids() -> None:
+    from app.catalog.importer import AUDIUS_DEMO_DATA_PATH
+
+    records = load_catalog(AUDIUS_DEMO_DATA_PATH)
+
+    assert {record.provider_track_id for record in records} == DEMO_AUDIUS_TRACK_IDS
+    assert all(record.provider_name == "Audius" for record in records)
+    assert {record.id for record in records} == {
+        UUID("58699e55-0a32-53ce-b6b2-8e8962a04eb2"),
+        UUID("c1174071-5e0d-537d-9fa7-7b807d7be845"),
+        UUID("2daa1b8c-07dd-5038-8c57-57e2240a565b"),
+    }
+    assert all(
+        record.reference_url.startswith("https://audius.co/") for record in records
+    )
 
 
 def test_normalization_uses_opaque_id_and_approved_fields_only() -> None:

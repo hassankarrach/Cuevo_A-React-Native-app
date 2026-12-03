@@ -135,9 +135,11 @@ acceptance.
 Host-authorized playback commands, shared revisioned snapshots, idempotent
 completion and committed realtime invalidations are implemented as a
 provider-neutral state contract; see the
-[playback contract](docs/playback.md). No provider SDK, playable catalog ID,
-mobile integration, or real-device audio proof is included, so playback is not
-end-to-end complete under D-08.
+[playback contract](docs/playback.md). A guarded local demo seed now includes
+three point-in-time checked Audius catalog mappings; the
+[Audius handoff](docs/AUDIUS_BACKEND_HANDOFF.md) records their IDs and limits.
+There is no playback SDK or mobile integration, and real-device queue playback
+remains unverified, so playback is not end-to-end complete under D-08.
 Persistent server-side Free/Plus demonstration switching is available under
 `/api/v1/subscriptions`. Plus only enables the optional invited-only playlist
 editing policy; no mandatory feature is paywalled, and no payment or paid
@@ -165,10 +167,13 @@ artifact at `backend/data/songs.json`; it is not refreshed automatically.
 Migrations create an empty catalog. The explicit `python -m
 app.catalog.importer` command imports the approved records into a guarded local
 development database only. `python -m app.dev_seed` adds the persistent demo
-accounts, deterministic three-song F07 fixture, one collaborative playlist,
-and representative public/private rooms. It is additive/idempotent and skips
-existing or user-modified demo resources. Neither command runs in production
-or from a migration. See [song
+accounts, the deterministic three-song Apple F07 playlist fixture, three
+Audius playback-demo tracks, one collaborative playlist, and representative
+public/private rooms. The Audius mappings were verified as streamable and
+ungated on 2026-12-03; availability can change and this does not establish
+long-term availability or redistribution rights. It is additive/idempotent
+and skips existing or user-modified demo resources. Neither command runs in
+production or from a migration. See [song
 catalog provenance and API contract](data/SONG_CATALOG.md) and [development
 demo data](docs/development-demo.md). Provider IDs are metadata references, not
 internal song IDs or playable media; artwork URLs and image files are not
@@ -279,7 +284,7 @@ join-code digests and revisioned room events. `0010_music_track_vote` adds
 queue/vote operations; `0011_host_playback_state` adds host-authoritative
 playback state; `0012_client_action_logs` adds authenticated, bounded
 client-action records; `0013_demo_subscriptions` adds demonstration offers and
-account plan state; `0014_playlist_operation_responses` stores original
+account plan state; `0014_playlist_ops_response` stores original
 add/remove results for safe retries and widens Alembic's version column for
 the descriptive revision ID; `0015_room_discovery_mappings` adds unique,
 revocable room discovery identifiers. Migrations never seed demo data.

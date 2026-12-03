@@ -4,7 +4,7 @@ Cuevo combines **cue/queue + vote**: people choose what plays next and build pla
 
 A React Native music app with live track voting and collaborative playlist editing.
 
-This two-person project is in the mobile UI and backend implementation stage. Illustrated welcome/introduction, account recovery and verification UI, Home, grouped universal search, dedicated song details, room discovery/search/filtering, local creation/join flows, queue voting/lifecycle, profiles, notifications, playlist editing, Settings and Help are built. Private-room/invitation and location/time voting-policy UI remain unfinished. The backend implements email/password account lifecycle, PostgreSQL session state, profile/friendship APIs, durable in-app notifications, a public metadata catalog/search contract, the collaborative playlist editor, room lifecycle/access, atomic queue suggestions/voting with revisioned WebSocket invalidations, a provider-neutral host playback state contract, and persistent server-authoritative Free/Plus demonstration switching. Plus demo switching only enables the optional invited-only playlist editing policy; it is not payment or paid activation. Mobile API wiring, provider audio playback, OS push delivery and production email delivery are not implemented. Plus offer/payment/review UI and session-only saved-card summaries are available; no real payment is processed. See the [subscription contract](backend/docs/subscriptions.md) and [UI progress](doc/UI_PROGRESS.md) for details.
+This two-person project is in the mobile UI and backend implementation stage. Illustrated welcome/introduction, account recovery and verification UI, Home, grouped universal search, dedicated song details, room discovery/search/filtering, local creation/join flows, queue voting/lifecycle, profiles, notifications, playlist editing, Settings and Help are built. Private-room/invitation and location/time voting-policy UI remain unfinished. The backend implements email/password account lifecycle, PostgreSQL session state, profile/friendship APIs, durable in-app notifications, a public metadata catalog/search contract, the collaborative playlist editor, room lifecycle/access, atomic queue suggestions/voting with revisioned WebSocket invalidations, a provider-neutral host playback state contract, and persistent server-authoritative Free/Plus demonstration switching. Plus demo switching only enables the optional invited-only playlist editing policy; it is not payment or paid activation. Three Audius source mappings are included in the guarded local demo seed; mobile playback integration and real-device playback proof are not complete. OS push delivery and production email delivery are not implemented. Plus offer/payment/review UI and session-only saved-card summaries are available; no real payment is processed. See the [subscription contract](backend/docs/subscriptions.md) and [UI progress](doc/UI_PROGRESS.md) for details.
 
 ## Development
 
@@ -70,6 +70,9 @@ catalog/search API are documented in the
 [song catalog documentation](backend/data/SONG_CATALOG.md). These records are
 metadata only, do not provide playable media or imply a playback SDK, and are
 not production defaults. Artwork files are not included or served.
+The guarded local demo seed also includes three Audius tracks whose public
+stream endpoints were verified on 2026-12-03. Availability may change; client
+integration and real-device queue playback remain outstanding.
 The current checkout contains no iOS project or mobile source, so native SDK
 integration remains a client-side task. Facebook is not supported.
 The shared HTTP/error contract is documented in the
@@ -108,9 +111,11 @@ broadcast, phone-detection and API-lookup demonstration. See the
 [room contract](backend/docs/rooms.md) and
 [security notes](backend/docs/security-and-operations.md).
 The [playback contract](backend/docs/playback.md) documents host-authorized,
-versioned state transitions and realtime invalidations. Provider/SDK selection,
-playable IDs, mobile wiring, and real-phone playback proof remain open under
-D-08; no synchronized participant audio is implemented.
+versioned state transitions and realtime invalidations. A local demo seed
+includes three Audius catalog mappings, but provider SDK/client integration
+and real-phone queue playback remain unverified under D-08; no synchronized
+participant audio is implemented. See the
+[Audius backend handoff](backend/docs/AUDIUS_BACKEND_HANDOFF.md).
 The current mobile playlist create screen defaults to private and must be
 corrected to public/everyone when client integration resumes. The song catalog
 routes are implemented and documented separately.

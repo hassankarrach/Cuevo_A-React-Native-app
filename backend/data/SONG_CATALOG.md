@@ -35,10 +35,11 @@ Artwork URLs, cover filenames, provider-classification `genre`, and the legacy
 display-duration string are not part of the backend response.
 
 The migration creates an empty catalog. `python -m app.catalog.importer`
-imports all 40 rows into a guarded local `cuevo_dev` database, additively and
-without updating existing records. `python -m app.dev_seed` adds a smaller
-deterministic fixture for later F07 demo playlists. Neither is a production
-default; the importer rejects non-development or non-loopback targets.
+imports all 40 Apple rows into a guarded local `cuevo_dev` database,
+additively and without updating existing records. `python -m app.dev_seed`
+adds three Apple records for the F07 playlist fixture and three Audius demo
+records. Neither is a production default; the importer and seed CLI reject
+non-development or non-loopback targets.
 
 The F07 fixture contains these stable internal IDs:
 
@@ -48,15 +49,63 @@ The F07 fixture contains these stable internal IDs:
 | Daft Punk | Around the World | `696886431` | `178d6686-3f93-5b74-8bab-a02641ce11e1` |
 | Labess | Ya Denya | `1102337226` | `ffcc2828-adba-5db4-803e-42b3b75a8e47` |
 
+### Audius playback demo fixture
+
+The owner directed the backend to add these three Audius recordings as an
+additive development fixture on 2026-12-03. Audius metadata reported each track
+as available, streamable, and not stream-gated on that retrieval date. The
+official stream endpoint was checked without an Audius user session using a
+one-byte HTTP range request; each returned `206 Partial Content` with
+`audio/mpeg`. These are point-in-time checks, not a guarantee of continued
+availability, artist identity, licensing, or permission for redistribution.
+The client must handle later stream failures through the existing playback
+acknowledgement contract. No expiring stream URL, audio bytes, or artwork is
+stored or served by Cuevo.
+
+| Artist (Audius metadata) | Track | Audius track ID | Internal song ID | Canonical Audius page |
+|---|---|---|---|---|
+| yaneisy | Mercy In The Dirt | `yNxE28E` | `58699e55-0a32-53ce-b6b2-8e8962a04eb2` | [Audius](https://audius.co/5d7a25d8/mercy-in-the-dirt) |
+| Mike Shinoda | Golden Falcon | `z2Jgq` | `c1174071-5e0d-537d-9fa7-7b807d7be845` | [Audius](https://audius.co/mikeshinoda/golden-falcon-373163) |
+| HOMON MUSIC | Unchained [electronic beat instrumental] | `ZGYRq` | `2daa1b8c-07dd-5038-8c57-57e2240a565b` | [Audius](https://audius.co/gbcomposer/unchained-electronic-beat-instrumental) |
+
+The records are in the separate static
+[`audius_demo_songs.json`](./audius_demo_songs.json) file and are only added by
+the guarded `python -m app.dev_seed` command. The general Apple import remains
+unchanged. Internal UUIDs use the same provider-name/track-ID UUIDv5
+convention, preserving the exact, case-sensitive Audius IDs.
+
 Use `GET /api/v1/songs` for bounded text/genre search and cursor pagination,
 and `GET /api/v1/songs/{songId}` for song detail. Search order is normalized
 title, normalized artist, then internal ID. Results expose provider mappings
 under `sources`, not as song IDs, and do not include a total count or private
-user data. See the [shared API contract](./api-contract.md) for wire details.
-Metadata, provider references, and artwork metadata are not audio. D-08
-playback/provider decisions remain unresolved; this catalog does not authorize
-or implement playback. The IDs are used as stable playlist-entry references;
-queue APIs remain outside this catalog slice.
+user data. See the [shared API contract](../docs/api-contract.md) for wire
+details. The Audius source mapping provides the track ID and canonical page
+reference; the client constructs the official Audius stream URL at playback
+time. The mapping reflects the streamability check made during fixture
+verification, not a guarantee that the stream remains available. Queue APIs
+continue to accept only stable internal song UUIDs.
+
+Example response for the Audius demo track:
+
+```json
+{
+  "id": "58699e55-0a32-53ce-b6b2-8e8962a04eb2",
+  "title": "Mercy In The Dirt",
+  "artist": "yaneisy",
+  "album": null,
+  "durationMs": 160000,
+  "genres": ["Electronic"],
+  "releaseDate": "2026-11-27",
+  "sources": [
+    {
+      "providerName": "Audius",
+      "providerTrackId": "yNxE28E",
+      "referenceUrl": "https://audius.co/5d7a25d8/mercy-in-the-dirt",
+      "retrievedOn": "2026-12-03"
+    }
+  ]
+}
+```
 
 Example response for `GET /api/v1/songs?q=Levitating&genre=Pop`:
 
