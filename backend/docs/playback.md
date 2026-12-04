@@ -38,7 +38,7 @@ authorized completion command to advance.
 States are `idle` (no current entry, including an empty queue), `starting`
 (host requested a start or selected the next track, awaiting host
 acknowledgment), `playing` (host-reported start success), `paused`, `error`
-(host-reported start failure), and `ended`. `failureCode` is a bounded
+(host-reported start or stream failure), and `ended`. `failureCode` is a bounded
 host-reported code, not an arbitrary provider message. The API accepts
 non-empty failure codes of 1–80 characters matching
 `^[A-Za-z0-9._-]{1,80}$`; it does not define a provider-specific enum. A
@@ -59,7 +59,7 @@ queue mutations and room ending.
 | --- | --- |
 | `GET /api/v1/rooms/{roomId}/playback` | Authorized playback snapshot |
 | `POST /api/v1/rooms/{roomId}/playback/play` | Select top-ranked upcoming entry if idle, or request/resume the current entry; sets `starting` |
-| `POST /api/v1/rooms/{roomId}/playback/acknowledge` | Host reports `started` or `failed` for the pending transition; failure includes a bounded `failureCode` |
+| `POST /api/v1/rooms/{roomId}/playback/acknowledge` | Host reports `started` for a pending transition or `failed` for a pending/current playing transition; failure includes a bounded `failureCode` |
 | `POST /api/v1/rooms/{roomId}/playback/pause` | Pause a starting or host-reported playing transition |
 | `POST /api/v1/rooms/{roomId}/playback/seek` | Set nonnegative `positionMs`, no greater than the current catalog duration |
 | `POST /api/v1/rooms/{roomId}/playback/skip` | Mark current entry played and select the highest-ranked upcoming entry |
@@ -69,9 +69,37 @@ queue mutations and room ending.
 
 Commands changing the current entry set it to `starting`, not `playing`, until
 the host reports start success. A failed acknowledgment records `error` and
-its bounded failure code without advancing the current entry. Retrying `play`
-on an error starts a new transition ID. Empty-queue play returns
-`409 QUEUE_EMPTY` and leaves playback `idle`. Skip/completion with no next
+its bounded failure code without advancing the current entry. The same
+`acknowledge` route reports a stream failure after start: send
+`result: "failed"` with the current `transitionId`, latest `expectedRevision`,
+a fresh `operationId`, and a sanitized `failureCode`. The host must stop
+playback locally. The backend freezes the position, retains the current entry,
+changes the shared state to `error`, clears the transition ID, and emits the
+normal revisioned playback invalidation. It does not mark the entry complete
+or pick another track. Completion or acknowledgement callbacks for the failed
+transition are then stale. Retrying `play` starts that same entry from the
+beginning with a new transition ID; the host must acknowledge that new
+transition before participants see `playing`. The host can instead use `skip`
+to advance to the next ranked entry.
+
+For example, after a snapshot reports `status: "playing"`:
+
+```json
+{
+  "expectedRevision": "15",
+  "operationId": "c1b2a3d4-e5f6-4789-8012-3456789abcde",
+  "transitionId": "a1b2a3d4-e5f6-4789-8012-3456789abcde",
+  "result": "failed",
+  "failureCode": "AUDIO_STREAM_INTERRUPTED"
+}
+```
+
+`started` is accepted only while the matching transition is `starting`.
+`failed` is accepted only while that same transition is `starting` or
+`playing`; stale, paused, or already-failed transitions return
+`409 STALE_TRANSITION`. A retry with the same operation ID is idempotent.
+Empty-queue play returns `409 QUEUE_EMPTY` and leaves playback `idle`.
+Skip/completion with no next
 entry leaves playback `idle`. Playback `end` and room `end` set the snapshot
 to `ended`; playback restart is not available pending D-08. All playback
 commands on an ended room fail with `409 ROOM_ENDED`.
@@ -87,14 +115,14 @@ snapshot after an invalidation or revision gap.
 ## Decisions and acceptance boundary
 
 D-08 is partially resolved: the local development fixture maps three songs to
-Audius IDs. It does not select a production provider/SDK, guarantee stream
-availability, or authorize redistribution. Host availability,
-transfer/timeout, end/restart policy and provider/completion acknowledgment
-details remain open. The `acknowledge` and `complete` endpoints are provisional
-provider-neutral host reports, not a selected SDK callback contract. Do not
-derive a playable asset from unrelated catalog IDs, title, album, or artwork
-metadata. No participant audio, automatic host transfer, disconnect timeout,
-or server-side track auto-advance is implemented.
+Audius IDs, and this contract defines how the host reports a mid-track failure.
+It does not select a production provider/SDK, guarantee stream availability,
+or authorize redistribution. Host availability, transfer/timeout and
+end/restart policy remain open. The `acknowledge` and `complete` endpoints
+remain provider-neutral host reports, not a selected SDK callback contract.
+Do not derive a playable asset from unrelated catalog IDs, title, album, or
+artwork metadata. No participant audio, automatic host transfer, disconnect
+timeout, or server-side track auto-advance is implemented.
 
 Playback is not complete until the team jointly demonstrates the client
 integration on a real phone and records device/OS, provider/account

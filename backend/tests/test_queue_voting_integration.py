@@ -885,6 +885,54 @@ def test_host_playback_commands_empty_queue_and_failure_ack(queue_api):
     )
     assert confirmed.status_code == 200, confirmed.text
     assert confirmed.json()["status"] == "playing"
+    active_transition_id = confirmed.json()["transitionId"]
+    mid_track_failure = _playback_command(
+        client,
+        room_id,
+        host_headers,
+        "acknowledge",
+        confirmed.json()["revision"],
+        transitionId=active_transition_id,
+        result="failed",
+        failureCode="AUDIO_STREAM_INTERRUPTED",
+    )
+    assert mid_track_failure.status_code == 200, mid_track_failure.text
+    assert mid_track_failure.json()["status"] == "error"
+    assert mid_track_failure.json()["currentEntryId"] == entry_id
+    assert mid_track_failure.json()["failureCode"] == "AUDIO_STREAM_INTERRUPTED"
+    assert mid_track_failure.json()["transitionId"] is None
+
+    stale_completion = _playback_command(
+        client,
+        room_id,
+        host_headers,
+        "complete",
+        mid_track_failure.json()["revision"],
+        entryId=entry_id,
+        transitionId=active_transition_id,
+    )
+    assert stale_completion.status_code == 409
+    assert stale_completion.json()["error"]["code"] == "STALE_TRANSITION"
+
+    retry_start = _playback_command(
+        client, room_id, host_headers, "play", mid_track_failure.json()["revision"]
+    )
+    assert retry_start.status_code == 200, retry_start.text
+    assert retry_start.json()["status"] == "starting"
+    assert retry_start.json()["transitionId"] != active_transition_id
+    assert retry_start.json()["positionMs"] == 0
+    confirmed = _playback_command(
+        client,
+        room_id,
+        host_headers,
+        "acknowledge",
+        retry_start.json()["revision"],
+        transitionId=retry_start.json()["transitionId"],
+        result="started",
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["status"] == "playing"
+
     with Session(engine) as db:
         song_duration = db.scalar(
             select(Song.duration_ms).where(Song.id == songs[0])
