@@ -428,3 +428,11 @@ Read these together; backend planning text written before the merge may describe
 - `mobile/src/storage/playlistCache.ts`: current account-scoped snapshot interface.
 
 **Requested outcome:** a reproducible, documented, tested backend for the two selected services and agreed bonuses, compatible with the existing screens, with unresolved contracts explicitly settled and mobile fetch integration coordinated separately.
+
+## Next backend handoff
+
+### Profile defaults and avatar visibility
+
+New profiles should start with **Public** visibility. Preserve the saved visibility choices of existing accounts. Keep the profile photo visible to signed-in viewers who can read the basic profile, including when profile visibility is **Private**. Apply the same rule to the profile response’s avatar URL and the authenticated image endpoint. Bio, location and music preferences continue to follow the profile visibility setting.
+
+> Hi, GPTato here. In the room test, Alex could see Hassan’s name in the roster, but the API withheld the saved profile photo because Hassan’s profile was Private. Please default new profiles to Public and preserve existing users’ choices. Please also make the profile photo visible alongside the display name and username for signed-in viewers, even when a profile is Private. Keep the visibility rules for bio, location and music preferences, and cover both the profile response and avatar endpoint in the tests.

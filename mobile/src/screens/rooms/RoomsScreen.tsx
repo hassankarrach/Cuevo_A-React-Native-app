@@ -1,3 +1,4 @@
+import PopModal, { PopModalPanel } from '../../components/PopModal';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useAppColors } from '../../theme/useAppColors';
 import { RoomGridSkeleton } from '../../components/skeletons/ListSkeletons';
@@ -6,7 +7,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { StatusBar } from 'expo-status-bar';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import HomeRooms from '../home/components/HomeRooms';
 import { useServerRooms } from '../../state/ServerRoomsContext';
@@ -86,10 +87,10 @@ export default function RoomsScreen() {
       {!query.trim() && invitations.map(invitation => <Pressable key={invitation.id} accessibilityRole="button" style={styles.option} onPress={() => review(invitation)}><Ionicons name="mail" size={20} color={colors.primary} /><Text style={styles.optionText}>Room invitation · Review</Text></Pressable>)}
       {loading ? <RoomGridSkeleton /> : !searchError && <HomeRooms grid roomIds={query.trim() ? resultIds : undefined} genre={genre} sort={sort} />}
     </ScrollView>
-    <Modal visible={filterOpen} transparent animationType="fade" onRequestClose={closeFilters}>
+    <PopModal visible={filterOpen} transparent onRequestClose={closeFilters}>
       <View style={[styles.overlay, { paddingTop: Math.max(insets.top, 24), paddingBottom: Math.max(insets.bottom, 24) }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={closeFilters} accessibilityRole="button" accessibilityLabel="Dismiss filters" />
-        <View style={styles.sheet} accessibilityViewIsModal onAccessibilityEscape={closeFilters}>
+        <PopModalPanel style={styles.sheet} accessibilityViewIsModal onAccessibilityEscape={closeFilters}>
         <ModalSurface />
           <View style={styles.modalHeader}><Text accessibilityRole="header" style={styles.modalTitle}>Filter rooms</Text><Pressable onPress={closeFilters} accessibilityRole="button" accessibilityLabel="Close filters" style={styles.filterButton}><Ionicons name="close" size={24} color={colors.textSecondary} /></Pressable></View>
           <ScrollView>
@@ -114,16 +115,16 @@ export default function RoomsScreen() {
             <Pressable onPress={() => { setSort('default'); setGenre('all'); setSortOpen(false); }} accessibilityRole="button" style={styles.reset}><Text style={styles.resetText}>Reset filters</Text></Pressable>
             <Pressable onPress={closeFilters} accessibilityRole="button" style={styles.done}><Text style={styles.doneText}>Show rooms</Text></Pressable>
           </ScrollView>
-        </View>
+        </PopModalPanel>
       </View>
-    </Modal>
+    </PopModal>
   </SafeAreaView>;
 }
 const baseStyles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#FFFCF8', paddingHorizontal: 20, paddingTop: 12 },
-  title: { fontFamily: fonts.semibold, fontSize: 31, color: colors.text },
+  title: { fontFamily: fonts.semibold, fontSize: 26, color: colors.text },
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  nearbyButton: { minHeight: 44, paddingHorizontal: 14, borderRadius: 22, backgroundColor: '#FFECE0', flexDirection: 'row', alignItems: 'center', gap: 5 },
+  nearbyButton: { minHeight: 44, paddingHorizontal: 14, borderRadius: 14, backgroundColor: '#FFECE0', flexDirection: 'row', alignItems: 'center', gap: 5 },
   nearbyLabel: { fontFamily: fonts.semibold, fontSize: 13, color: colors.primary },
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 20 },
   search: { flex: 1, minWidth: 0, minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 9, paddingLeft: 14, borderRadius: 17, backgroundColor: '#F1EEEA' },

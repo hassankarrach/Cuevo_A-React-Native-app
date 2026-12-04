@@ -13,8 +13,8 @@ import type { QueueTrack, Vote } from '../../../state/roomQueue';
 import { getSong } from '../../../data/songs';
 import { getQueueSong, queueSongId } from '../../../state/roomQueue';
 
-export default function RoomQueue({ tracks, currentId, canVote, onVote, onRemove, onSuggest, isPlaying, ended }: {
-  tracks: QueueTrack[]; currentId: string | null; canVote: boolean; onVote: (id: string, vote: Vote) => void; onRemove?: (id: string) => void; onSuggest?: () => void; isPlaying: boolean; ended: boolean;
+export default function RoomQueue({ tracks, currentId, canVote, onVote, onRemove, canRemoveTrack, onSuggest, isPlaying, ended }: {
+  tracks: QueueTrack[]; currentId: string | null; canVote: boolean; onVote: (id: string, vote: Vote) => void; onRemove?: (id: string) => void; canRemoveTrack?: (id: string) => boolean; onSuggest?: () => void; isPlaying: boolean; ended: boolean;
 }) {
   const styles = useThemedStyles(baseStyles);
   const colors = useAppColors();
@@ -51,7 +51,7 @@ export default function RoomQueue({ tracks, currentId, canVote, onVote, onRemove
               <Text style={styles.duration}>{track.duration}</Text>
             </View>
           </Pressable>
-          {onRemove && <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${track.title}`} onPress={() => onRemove(track.id)} style={styles.remove}><Ionicons name="trash" size={19} color={colors.textSecondary} /></Pressable>}
+          {onRemove && (canRemoveTrack?.(track.id) ?? true) && <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${track.title}`} onPress={() => onRemove(track.id)} style={styles.remove}><Ionicons name="trash" size={19} color={colors.textSecondary} /></Pressable>}
           {!playing && <QueueVote score={track.score} vote={track.vote} onVote={vote => onVote(track.id, vote)} song={track.title} disabled={!canVote} />}
           </View>
         );

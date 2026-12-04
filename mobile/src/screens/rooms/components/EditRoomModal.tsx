@@ -1,6 +1,7 @@
+import PopModal, { PopModalPanel } from '../../../components/PopModal';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ModalSurface from '../../../components/ModalSurface';
 import PrimaryButton from '../../../components/PrimaryButton';
@@ -24,10 +25,10 @@ export default function EditRoomModal({ room, onClose, onSave }: { room: RoomDet
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save room.'); }
     finally { pending.current = false; setSaving(false); }
   }
-  return <Modal transparent animationType="fade" onRequestClose={close}>
+  return <PopModal transparent onRequestClose={close}>
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={[styles.overlay, { paddingTop: Math.max(insets.top, 20), paddingBottom: Math.max(insets.bottom, 20) }]}>
       <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel="Cancel room edits" />
-      <View style={styles.sheet} accessibilityViewIsModal onAccessibilityEscape={close}>
+      <PopModalPanel style={styles.sheet} accessibilityViewIsModal onAccessibilityEscape={close}>
         <ModalSurface />
         <View style={styles.header}><Text style={styles.title} accessibilityRole="header">Edit room</Text><Pressable style={styles.close} onPress={close} accessibilityRole="button" accessibilityLabel="Close room editor"><Ionicons name="close" size={24} color={colors.textSecondary} /></Pressable></View>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.form}>
@@ -39,9 +40,9 @@ export default function EditRoomModal({ room, onClose, onSave }: { room: RoomDet
           {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
           <PrimaryButton disabled={saving} label={saving ? 'Saving…' : 'Save changes'} onPress={() => { void save(); }} />
         </ScrollView>
-      </View>
+      </PopModalPanel>
     </KeyboardAvoidingView>
-  </Modal>;
+  </PopModal>;
 }
 const baseStyles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'center', paddingHorizontal: 20, backgroundColor: 'rgba(35,27,24,0.3)' },

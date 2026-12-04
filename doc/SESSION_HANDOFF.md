@@ -1,23 +1,23 @@
-# Session handoff — 2026-12-01
+# Session handoff — 2026-12-04
 
 ## Resume here
 
+Future portfolio reminder: the user selected Appetize for a recruiter-accessible browser demo after project completion. See [the saved recruiter demo plan](PROJECT_PLAN.md#recruiter-demo-after-project-completion). This is deferred; no hosting setup or upload is authorized by the reminder.
+
 Workspace: `/Users/zero/Desktop/MusicRoom`, branch `main`. Read root/mobile `AGENTS.md`, then [FRONTEND_INTEGRATION.md](FRONTEND_INTEGRATION.md) for the detailed implementation/contract record. This checkpoint supersedes the historical handoffs below.
 
-Latest session: user requested starting the backend and simulator, then implementing in-app notifications while deferring backend invitation gaps. Existing PostgreSQL/Mailpit containers and Uvicorn were started; `/health` reported API/database ready. Metro was started and Expo Go opened on the existing iPhone 17. No reset, seed or migration was performed. Check services before starting duplicates. `origin/backend` was fetched and has no commits awaiting merge into main. Notification and catalog/global-search client changes are uncommitted; no push was requested. Live acceptance/regression execution remains deferred.
+### Current runtime and integration
 
-### Current implementation
+- Metro is on port 8081 and the live preview uses **MusicRoom Dev** in Expo Go. The iPhone 17 reported an iOS data migration failure. Check running services before starting duplicates.
+- The local API uses the teammate’s Audius and mid-track failure commits in the isolated merge checkout. PostgreSQL is at `0015_room_discovery_mappings`. The guarded demo seed added three Audius tracks, two demo accounts, a playlist and two rooms. The Mac LAN API was healthy at `10.32.97.148:8000`.
+- Alex hosted **Alex Nearby Test** on the simulator. Hassan’s Android joined, upvoted **Golden Falcon**, and the simulator advanced to it once after **Mercy In The Dirt** finished. The vote arrived after the first track started. Physical Android host playback, a live mid-track provider interruption and starting with a pre-voted winner remain unverified.
+- Mac BLE advertising reached the Android phone after Location was enabled as well as Bluetooth. The scanner still needs a real advertisement and server authorization. The temporary test beacon stops automatically.
+- The [next Android preview](https://expo.dev/accounts/zerojsxs-team/projects/cuevo/builds/f9a2324f-0153-4e78-b78e-19e63b485b91) was queued when last checked. It contains Audius room playback and loading improvements. The [previous LAN APK](https://expo.dev/accounts/zerojsxs-team/projects/cuevo/builds/883f11cf-2577-4e26-a585-16ee2a908dee) contains the verified Mac API address and Android HTTP allowlist. The third-phone connection issue is on hold pending confirmation of the installed build.
+- The room and playlist UI still refreshes through REST. Realtime client subscriptions, playlist playback, and full two-account invite acceptance checks remain open. The [next backend handoff](BACKEND_TEAMMATE_HANDOFF.md#next-backend-handoff) records the requested profile default and avatar visibility changes.
 
-- Existing authentication/session, registration/verification, recovery/change-password, Google and onboarding integrations remain in place.
-- Playlists REST: real list/search/detail, create/edit/delete, entry add/remove/reorder, catalog-backed song picker and supported invitation operations. Stable entry IDs, server revisions/permissions and account-pinned requests are preserved. Private invitation responses and historical outgoing invitation management still need teammate contracts.
-- Rooms REST: real discovery/search/detail/roster, create/edit/join/leave/end, invitations and code management/redemption. The original room layout is reused. No simulated queue/playback mutations are attached to server rooms.
-- Profiles/friendships: server profile/photo/preferences/privacy saves, authorized other profiles/avatars, friend-request send/accept/decline/cancel/remove and paginated lists. Settings links to `/friends`; room/playlist participants open real profiles. Privacy uses the backend's one shared visibility setting.
-- In-app notifications now use server listing/pagination, unread count, durable single/all read state and current friendship/invitation response IDs. Existing modal design is retained; private-playlist response gaps remain deferred. Typecheck/lint/whitespace checks pass; live acceptance/regression execution remains deferred. See FRONTEND_INTEGRATION.md for details. Global people search is limited to authorized friends/request summaries because general profile search is absent. Catalog/global search now queries backend songs and playlists with pagination, partial failures/retry and stale-request guards; UUID song details fetch from the server. Live acceptance/regression execution remains deferred. Room/playlist realtime subscriptions are still pending.
-- Backend source is teammate-owned and unchanged. AI integration remains on hold. Do not add backend workarounds; retain drafted requests in FRONTEND_INTEGRATION.md. Queue/voting/playback, genre metadata and general profile discovery need backend contracts/features; historical outgoing invitation lists are also absent.
+### Earlier UI checkpoint
 
-### UI checkpoint
-
-- Home uses real room/playlist loading, with a minimum two-second skeleton only for an initially uncached mount. Cached returns do not add the delay.
+- Home renders Rooms and Playlists independently as their list requests finish. Cover metadata can arrive after the playlist cards.
 - Home room cards use genre palettes, cropped vinyls, participant indicators and musical-note particles respecting Reduce Motion; server rooms use neutral metadata when genre is absent.
 - Welcome Get started is now a rounded glass swipe control, circular orange handle, 3px inset and “Swipe to get started” label. Screen-reader activation is supported; short/cancelled swipes reset. It opens the existing setup flow. Login-form submission was not changed to a swipe.
 - Plus uses soft warm-white/peach/coral/orange gradient fields, primary-orange “More together.” text, no “Everything in Free…” line, and lower feature cards. The curved cream footer and purchase preview remain.

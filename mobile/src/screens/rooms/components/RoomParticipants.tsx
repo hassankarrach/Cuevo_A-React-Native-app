@@ -8,7 +8,9 @@ import { useLocalProfile } from '../../../state/ProfileContext';
 import { colors } from '../../../theme/colors';
 import { fonts } from '../../../theme/fonts';
 
-export default function RoomParticipants({ participantIds, hostId, hostLabel = 'room host and admin', people }: { participantIds: string[]; hostId?: string; hostLabel?: string; people?: Record<string, string> }) {
+export type ParticipantProfile = { displayName: string; avatarUri: string | null; avatarColor?: string };
+
+export default function RoomParticipants({ participantIds, hostId, hostLabel = 'room host and admin', people }: { participantIds: string[]; hostId?: string; hostLabel?: string; people?: Record<string, string | ParticipantProfile> }) {
   const styles = useThemedStyles(baseStyles);
 
   const { profile } = useLocalProfile();
@@ -16,7 +18,10 @@ export default function RoomParticipants({ participantIds, hostId, hostLabel = '
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.scroll}
       contentContainerStyle={styles.row} accessibilityLabel="Participants">
       {participantIds.map(id => {
-        const account = people ? (people[id] ? { displayName: people[id], avatarColor: '#FFF0E8', avatarUri: null } : null) : getMockAccount(id);
+        const person = people?.[id] || undefined;
+        const account: ParticipantProfile | undefined | null = people
+          ? typeof person === 'string' ? { displayName: person, avatarUri: null } : person
+          : getMockAccount(id);
         if (!account) return null;
         const participant = id === 'self' ? profile : account;
         const isHost = id === hostId;
@@ -24,7 +29,7 @@ export default function RoomParticipants({ participantIds, hostId, hostLabel = '
           <Pressable key={id} accessibilityRole="button" accessibilityLabel={`View ${participant.displayName}${id === 'self' ? ', your profile' : "'s profile"}${isHost ? `, ${hostLabel}` : ""}`}
             onPress={() => router.push(id === 'self' ? '/profile' : { pathname: '/profile', params: { userId: id } })}
             style={styles.participant}>
-            <View style={[styles.avatarFrame, { backgroundColor: account.avatarColor }, isHost && styles.hostAvatar]}>
+            <View style={[styles.avatarFrame, account.avatarColor && { backgroundColor: account.avatarColor }, isHost && styles.hostAvatar]}>
             {participant.avatarUri || id === 'self' ? <Image source={participant.avatarUri ? { uri: participant.avatarUri } : require('../../../../assets/avatars/cuevo-mascot.png')} style={styles.photo} accessible={false} />
               : <Text style={styles.initial}>{participant.displayName.charAt(0)}</Text>}
             </View>

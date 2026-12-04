@@ -1,6 +1,12 @@
+import { uuid } from 'expo';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { Alert, AppState } from 'react-native';
+import { loadRoomQueue, updateRoomQueue } from '../../api/serverRoomQueue';
+import { loadRoomPlayback, updateRoomPlayback, type PlaybackAction, type RoomPlayback } from '../../api/serverRoomPlayback';
+import { searchPlaylistSongs } from '../../api/playlistSongs';
+import { parseSocialProfile } from '../../api/profileSocial';
+import SongPickerModal from '../../components/SongPickerModal';
 import type { RoomDetail } from '../../api/roomLifecycle';
 import { useAuth } from '../../state/AuthContext';
 import { useServerRooms } from '../../state/ServerRoomsContext';
@@ -8,60 +14,231 @@ import { useLocalProfile } from '../../state/ProfileContext';
 import { showToast } from '../../utils/toast';
 import InvitePeopleModal from '../../components/InvitePeopleModal';
 import RoomPage from './RoomPage';
+import RoomAudiusPlayer from './components/RoomAudiusPlayer';
+import type { ParticipantProfile } from './components/RoomParticipants';
 import EditRoomModal from './components/EditRoomModal';
+import RoomDiscoveryModal from './components/RoomDiscoveryModal';
 import RoomCodeModal from './components/RoomCodeModal';
 import type { Playback } from '../../state/roomQueue';
 
 export default function ServerRoomScreen({ id }: { id: string }) {
   const { account } = useAuth(), { profile } = useLocalProfile();
-  const { request, loadRoom, join, leave, end, update, busy } = useServerRooms();
-  const [room, setRoom] = useState<RoomDetail | null>(null), [people, setPeople] = useState<Record<string, string>>({}), [error, setError] = useState('');
-  const [inviteOpen, setInviteOpen] = useState(false), [editingRoom, setEditingRoom] = useState<RoomDetail | null>(null), [codeOpen, setCodeOpen] = useState(false);
-  const active = useRef(false), sequence = useRef(0);
+  const { request, loadRoom, join, leave, end, update, busy, recordAction } = useServerRooms();
+  const [room, setRoom] = useState<RoomDetail | null>(null);
+  const [people, setPeople] = useState<Record<string, ParticipantProfile>>({});
+  const [error, setError] = useState('');
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [editingRoom, setEditingRoom] = useState<RoomDetail | null>(null);
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [nearbyOpen, setNearbyOpen] = useState(false);
+  const [queue, setQueue] = useState<Awaited<ReturnType<typeof loadRoomQueue>> | null>(null);
+  const [queueError, setQueueError] = useState('');
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  const [queueBusy, setQueueBusy] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [snapshot, setSnapshot] = useState<RoomPlayback | null>(null);
+  const [playbackError, setPlaybackError] = useState('');
+  const [playbackBusy, setPlaybackBusy] = useState(false);
+  const [position, setPosition] = useState<{ transitionId: string; seconds: number }>();
+  const [seek, setSeek] = useState<typeof position>();
+  const playbackCommands = useRef(Promise.resolve());
+  const focusGeneration = useRef(0);
+  const queuePending = useRef(false);
+  const searchSongs = useCallback((query: string, cursor?: string) => searchPlaylistSongs(request, query.slice(0, 100), cursor), [request]);
+  const active = useRef(false);
+  const sequence = useRef(0);
   const reload = useCallback(async () => {
     const started = ++sequence.current;
+    const isCurrent = () => active.current && sequence.current === started;
     try {
-      const data = await loadRoom(id);
-      if (!active.current || sequence.current !== started) return;
-      setRoom(data); setError('');
+      const details = loadRoom(id);
+      const resources = Promise.all([
+        loadRoomQueue(request, id).then(value => ({ value, error: '' }), cause => ({
+          value: null, error: cause instanceof Error ? cause.message : 'Could not load the queue.',
+        })),
+        loadRoomPlayback(request, id).then(value => ({ value, error: '' }), cause => ({
+          value: null, error: cause instanceof Error ? cause.message : 'Could not load playback.',
+        })),
+      ]);
+      const data = await details;
+      if (!isCurrent()) return;
+      setRoom(data);
+      setError('');
+
       const ids = [...new Set([data.hostAccountId, ...data.participants.map(person => person.accountId)])];
-      const resolved = await Promise.all(ids.map(async participantId => {
-        if (participantId === account?.id) return [participantId, profile.displayName || 'You'] as const;
-        try { const result = await request(`/api/v1/profiles/${participantId}`) as { displayName?: string }; return [participantId, typeof result.displayName === 'string' ? result.displayName : 'Listener'] as const; }
-        catch { return [participantId, 'Listener'] as const; }
-      }));
-      if (active.current && sequence.current === started) setPeople(Object.fromEntries(resolved));
+      void Promise.all(ids.map(async participantId => {
+        if (participantId === account?.id) {
+          return [participantId, { displayName: profile.displayName || 'You', avatarUri: profile.avatarUri }] as const;
+        }
+        try {
+          const participant = parseSocialProfile(await request(`/api/v1/profiles/${participantId}`), participantId);
+          const avatar = participant.avatarUri
+            ? await request(participant.avatarUri, { responseType: 'image' }).catch(() => null)
+            : null;
+          return [participantId, {
+            displayName: participant.displayName,
+            avatarUri: typeof avatar === 'string' ? avatar : null,
+          }] as const;
+        } catch {
+          return [participantId, { displayName: 'Listener', avatarUri: null }] as const;
+        }
+      })).then(resolved => {
+        if (isCurrent()) setPeople(Object.fromEntries(resolved));
+      });
+
+      const [queueResult, playbackResult] = await resources;
+      if (!isCurrent()) return;
+      setFocused(true);
+      setQueue(queueResult.value);
+      setQueueError(queueResult.error);
+      setSnapshot(playbackResult.value);
+      setPlaybackError(playbackResult.error);
+      return true;
     } catch (cause) {
-      if (active.current && sequence.current === started) { setRoom(null); setError(cause instanceof Error ? cause.message : 'Could not load room.'); }
+      if (isCurrent()) {
+        setRoom(null);
+        setPeople({});
+        setQueue(null);
+        setSnapshot(null);
+        setError(cause instanceof Error ? cause.message : 'Could not load room.');
+      }
       throw cause;
     }
-  }, [id, loadRoom, request, account?.id, profile.displayName]);
+  }, [id, loadRoom, request, account?.id, profile.displayName, profile.avatarUri]);
   useFocusEffect(useCallback(() => {
     active.current = true;
-    void reload().catch(() => undefined);
+    let focused = true;
+    void reload().then(loaded => {
+      if (focused && loaded) recordAction('room.view');
+    }).catch(() => undefined);
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') void reload().catch(() => undefined); });
-    return () => { active.current = false; sequence.current++; subscription.remove(); };
-  }, [reload]));
+    return () => {
+      focused = false; active.current = false; sequence.current++; focusGeneration.current++;
+      setFocused(false);
+      subscription.remove();
+    };
+  }, [reload, recordAction]));
+  const runPlayback = useCallback((expected: RoomPlayback, action: PlaybackAction) => {
+    if (!active.current) return;
+    const generation = focusGeneration.current;
+    const isActive = () => active.current && focusGeneration.current === generation;
+    setPlaybackBusy(true);
+    const command = playbackCommands.current.then(async () => {
+      if (!isActive()) return;
+      try {
+        const result = await updateRoomPlayback(request, expected, action, isActive);
+        if (!isActive()) return;
+        sequence.current++;
+        setSnapshot(result);
+        if (action.type === 'seek' && result.transitionId) {
+          const location = { transitionId: result.transitionId, seconds: result.positionMs / 1000 };
+          setSeek(location);
+          setPosition(location);
+        }
+        setPlaybackError('');
+        if (result.currentEntryId !== expected.currentEntryId) await reload();
+      } catch (cause) {
+        if (!isActive()) return;
+        await reload().catch(() => undefined);
+        if (isActive()) setPlaybackError(cause instanceof Error ? cause.message : 'Could not update playback.');
+      }
+    }).finally(() => {
+      if (active.current && playbackCommands.current === command) setPlaybackBusy(false);
+    });
+    playbackCommands.current = command;
+  }, [reload, request]);
+  const onProgress = useCallback((transitionId: string, seconds: number) => {
+    if (active.current) setPosition({ transitionId, seconds });
+  }, []);
   async function change(operation: () => Promise<unknown>, message: string) {
     try { await operation(); await reload(); if (active.current) showToast('success', message); }
     catch (cause) { await reload().catch(() => undefined); if (active.current) showToast('error', 'Could not update room', cause instanceof Error ? cause.message : 'Refresh and review before trying again.'); }
   }
-  const playback: Playback = { tracks: [], currentId: null, isPlaying: false, elapsed: 0, ended: room?.status === 'ended', nextOrder: 0 };
-  const available = room?.status === 'active' && !busy;
+  async function mutateQueue(action: Parameters<typeof updateRoomQueue>[3]) {
+    if (!queue || queue.roomId !== id || queuePending.current || busy
+      || room?.status !== 'active' || !room.permissions.canVote) throw new Error('Refresh the room before trying again.');
+    queuePending.current = true;
+    setQueueBusy(true);
+    try {
+      const updated = await updateRoomQueue(request, queue, uuid.v4(), action);
+      if (active.current) {
+        sequence.current++;
+        setQueue(updated);
+        await reload().catch(() => undefined);
+      }
+    } catch (cause) {
+      if (active.current) await reload().catch(() => undefined);
+      throw cause;
+    } finally {
+      queuePending.current = false;
+      setQueueBusy(false);
+    }
+  }
+  function reportQueueError(cause: unknown) {
+    if (active.current) showToast('error', 'Could not update the queue', cause instanceof Error ? cause.message : 'Refresh and review before trying again.');
+  }
+  const available = room?.status === 'active' && !busy && !queueBusy;
+  const canChangeQueue = available && !playbackBusy && !!queue && room.permissions.canVote;
+  const canControl = available && !playbackBusy && !!snapshot && room.permissions.canManage && snapshot.status !== 'ended';
+  const entries = queue?.currentEntry ? [queue.currentEntry, ...queue.items] : queue?.items ?? [];
+  const currentEntry = queue?.currentEntry?.id === snapshot?.currentEntryId ? queue?.currentEntry : null;
+  let hostStream: (RoomPlayback & { currentEntryId: string; transitionId: string }) | null = null;
+  if (focused && room?.status === 'active' && room.permissions.canManage && currentEntry
+    && snapshot?.currentEntryId && snapshot.transitionId && (snapshot.status === 'starting' || snapshot.status === 'playing')) {
+    hostStream = { ...snapshot, currentEntryId: snapshot.currentEntryId, transitionId: snapshot.transitionId };
+  }
+  const playback: Playback = {
+    tracks: entries.map(entry => ({
+      id: entry.id, songId: entry.songId, title: entry.title, artist: entry.artist,
+      addedBy: entry.addedByAccountId === account?.id ? 'You' : people[entry.addedByAccountId]?.displayName ?? 'Listener',
+      duration: `${Math.floor(entry.durationMs / 60000)}:${String(Math.floor(entry.durationMs / 1000) % 60).padStart(2, '0')}`,
+      tint: '#F6BD86', order: entry.insertionOrder,
+      // The shared queue presentation adds the viewer vote to its base score.
+      score: entry.score - entry.myVote, vote: entry.myVote,
+    })),
+    currentId: currentEntry?.id ?? null, isPlaying: snapshot?.status === 'playing',
+    elapsed: position && position.transitionId === snapshot?.transitionId ? position.seconds : (snapshot?.positionMs ?? 0) / 1000,
+    ended: room?.status === 'ended', nextOrder: 0,
+  };
   return <RoomPage
-    room={{ name: room?.name ?? 'Room', host: room?.hostAccountId === account?.id ? 'You' : people[room?.hostAccountId ?? ''] ?? 'Host', genres: '', participants: room?.participantsCount ?? 0, visibility: room?.visibility }}
+    room={{ name: room?.name ?? 'Room', host: room?.hostAccountId === account?.id ? 'You' : people[room?.hostAccountId ?? '']?.displayName ?? 'Host', genres: '', participants: room?.participantsCount ?? 0, visibility: room?.visibility }}
     playback={playback} role={room?.viewerRole === 'member' ? 'participant' : room?.viewerRole ?? 'visitor'}
     participantIds={room?.participants.map(person => person.accountId) ?? []} hostId={room?.hostAccountId} people={people} activity={[]}
     notice={error || (!room ? 'Loading room…' : undefined)} onRetry={error ? () => { void reload().catch(() => undefined); } : undefined}
+    queueLoading={!queue && !queueError} queueError={queueError} onQueueRetry={() => { void reload().catch(() => undefined); }}
+    playbackStatus={snapshot?.status} playbackError={playbackError}
+    onToggle={canControl ? () => runPlayback(snapshot, {
+      type: snapshot.status === 'playing' || snapshot.status === 'starting' ? 'pause' : 'play',
+    }) : undefined}
+    onNext={canControl && currentEntry ? () => runPlayback(snapshot, { type: 'skip' }) : undefined}
+    onSeek={canControl && currentEntry && (snapshot.status === 'playing' || snapshot.status === 'paused')
+      ? seconds => runPlayback(snapshot, { type: 'seek', positionMs: Math.round(Math.max(0, Math.min(seconds * 1000, currentEntry.durationMs))) })
+      : undefined}
+    allowVisitorVote
+    onSuggest={canChangeQueue ? () => setSuggestOpen(true) : undefined}
+    onVote={canChangeQueue ? (entryId, value) => { void mutateQueue({ type: 'vote', entryId, value }).catch(reportQueueError); } : undefined}
+    canRemoveTrack={entryId => !!queue?.items.some(entry => entry.id === entryId &&
+      (room?.permissions.canManage || entry.addedByAccountId === account?.id))}
+    onRemove={canChangeQueue ? entryId => Alert.alert('Remove this suggestion?', '', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: () => { void mutateQueue({ type: 'remove', entryId }).catch(reportQueueError); } },
+    ]) : undefined}
     onJoin={available && room.permissions.canJoin ? () => { void change(() => join(id, room.revision), 'Joined room'); } : undefined}
     onLeave={available && room.permissions.canLeave ? () => Alert.alert('Leave room?', 'You will leave the participant list.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Leave', onPress: () => { void change(() => leave(id, room.revision), 'Left room'); } }]) : undefined}
     onEnd={available && room.permissions.canManage ? () => Alert.alert('End this room?', 'Joining and further changes will close. The room remains available to authorized viewers.', [{ text: 'Cancel', style: 'cancel' }, { text: 'End room', style: 'destructive', onPress: () => { void change(() => end(id, room.revision), 'Room ended'); } }]) : undefined}
     onInvite={available && room.permissions.canInvite ? () => setInviteOpen(true) : undefined}
     onEdit={available && room.permissions.canManage ? () => setEditingRoom(room) : undefined}
+    onNearby={available && room.permissions.canManage ? () => setNearbyOpen(true) : undefined}
     onCode={available && room.permissions.canManage ? () => setCodeOpen(true) : undefined}
   >
+    {hostStream && currentEntry && <RoomAudiusPlayer key={hostStream.transitionId} request={request} songId={currentEntry.songId}
+      snapshot={hostStream} seek={seek} onEvent={runPlayback} onProgress={onProgress} />}
+    {suggestOpen && room?.status === 'active' && <SongPickerModal visible title="Suggest a song"
+      onClose={() => setSuggestOpen(false)} songIds={entries.map(entry => entry.songId)} searchSongs={searchSongs}
+      onAdd={async songId => { await mutateQueue({ type: 'suggest', songId }); setSuggestOpen(false); }} />}
     {room && editingRoom && <EditRoomModal room={editingRoom} onClose={() => setEditingRoom(null)} onSave={async details => { try { await update(id, details, editingRoom.revision); } catch (cause) { await reload().catch(() => undefined); throw cause; } setEditingRoom(null); await reload(); }} />}
     {room && inviteOpen && <InvitePeopleModal roomId={id} visible onClose={() => { setInviteOpen(false); void reload().catch(() => undefined); }} memberIds={room.participants.map(person => person.accountId)} title="Invite people" />}
-    {room && codeOpen && <RoomCodeModal id={id} isPrivate={room.visibility === 'private'} onClose={() => setCodeOpen(false)} onChanged={reload} />}
+    {room?.status === 'active' && room.permissions.canManage && nearbyOpen && <RoomDiscoveryModal key={id} id={id} onClose={() => setNearbyOpen(false)} />}
+    {room && codeOpen && <RoomCodeModal id={id} isPrivate={room.visibility === 'private'} onClose={() => setCodeOpen(false)} onChanged={async () => { await reload(); }} />}
   </RoomPage>;
 }

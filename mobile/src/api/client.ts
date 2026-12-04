@@ -23,6 +23,26 @@ export type RequestOptions = {
   accessToken?: string;
 };
 
+type ClientMetadata = {
+  platform: 'ios' | 'android' | 'unknown';
+  deviceModel: string;
+  appVersion: string;
+};
+
+let clientMetadata: ClientMetadata = { platform: 'unknown', deviceModel: 'unknown', appVersion: 'unknown' };
+
+export function configureClientMetadata(platform: ClientMetadata['platform'], deviceModel: unknown, appVersion: unknown) {
+  clientMetadata = {
+    platform,
+    deviceModel: typeof deviceModel === 'string' && /^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,63}$/.test(deviceModel) ? deviceModel : 'unknown',
+    appVersion: typeof appVersion === 'string' && /^[A-Za-z0-9][A-Za-z0-9 .()+_-]{0,47}$/.test(appVersion) ? appVersion : 'unknown',
+  };
+}
+
+export function getClientMetadata(): Readonly<ClientMetadata> {
+  return clientMetadata;
+}
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
@@ -41,7 +61,12 @@ export async function apiRequest(path: string, options: RequestOptions = {}): Pr
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {
-    const headers: Record<string, string> = { Accept: 'application/json' };
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'X-Client-Platform': clientMetadata.platform,
+      'X-Client-Device': clientMetadata.deviceModel,
+      'X-Client-App-Version': clientMetadata.appVersion,
+    };
     if (options.body !== undefined) headers['Content-Type'] = 'application/json';
     if (options.rawBody) headers['Content-Type'] = options.contentType ?? 'application/octet-stream';
     if (options.accessToken) headers.Authorization = `Bearer ${options.accessToken}`;

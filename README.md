@@ -4,7 +4,7 @@ Cuevo combines **cue/queue + vote**: people choose what plays next and build pla
 
 A React Native music app with live track voting and collaborative playlist editing.
 
-This two-person project is integrating the mobile app with its FastAPI/PostgreSQL backend. Authentication/onboarding, playlist REST editing and catalog selection, room lifecycle REST, profiles/privacy/avatars and friendships are connected. Notifications, realtime subscriptions and remaining search wiring are pending; final live acceptance is deferred. Queue/voting/playback, OS push and production email delivery remain incomplete. Plus/payment screens are previews with no real charging. See [frontend integration](doc/FRONTEND_INTEGRATION.md) and [session handoff](doc/SESSION_HANDOFF.md) for exact scope, backend gaps and verification limits.
+The mobile app uses FastAPI and PostgreSQL for authentication, profiles, friendships, playlists, catalog search, rooms, voting and in-app notifications. Room hosts can stream the three seeded Audius tracks, and Android can discover rooms advertised over Bluetooth LE. Real-device host playback, realtime client subscriptions and final acceptance are still open. See [frontend integration](doc/FRONTEND_INTEGRATION.md) and the [session handoff](doc/SESSION_HANDOFF.md).
 
 ## Development
 
@@ -26,6 +26,7 @@ Mac setup is complete; the current UI has been previewed in Expo Go on the iPhon
 
 ## Documentation
 
+- [Recruiter demo plan: Appetize after project completion](doc/PROJECT_PLAN.md#recruiter-demo-after-project-completion)
 - [Frontend integration and remaining API work](doc/FRONTEND_INTEGRATION.md)
 - [UI progress and remaining screens](doc/UI_PROGRESS.md)
 - [Mock accounts and room test cases](doc/MOCK_ACCOUNTS.md)
@@ -48,45 +49,16 @@ Mac setup is complete; the current UI has been previewed in Expo Go on the iPhon
 - [Cuevo backend setup and migrations](backend/README.md)
 - [Project subject](en.subject.pdf)
 
-## Backend foundation
+## Backend and catalog
 
-The backend is separate from the mobile UI and uses FastAPI and PostgreSQL.
-Follow the [backend setup and verification guide](backend/README.md) before
-making backend or database changes. The email/password account lifecycle and
-its account/session migration are documented in the
-[auth lifecycle guide](backend/docs/auth-lifecycle.md); this does not wire
-mobile credentials. Profile and friendship backend behavior is documented in
-the [profile/friendship contract](backend/docs/profile-and-friendship.md);
-avatars use durable PostgreSQL storage with privacy-filtered access. Google native
-ID-token verification and explicit account linking are implemented in the
-backend and documented in the [auth lifecycle guide](backend/docs/auth-lifecycle.md).
-The approved static Apple iTunes metadata source is
-[backend/data/songs.json](backend/data/songs.json); provenance and the backend
-catalog/search API are documented in the
-[song catalog documentation](backend/data/SONG_CATALOG.md). These records are
-metadata only, do not provide playable media or imply a playback SDK, and are
-not production defaults. Artwork files are not included or served.
-The current checkout contains no iOS project or mobile source, so native SDK
-integration remains a client-side task. Facebook is not supported.
-The shared HTTP/error contract is documented in the
-[backend API contract](backend/docs/api-contract.md); playlist routes and
-revisioned WebSocket invalidations are implemented and documented in the
-[playlist contract](backend/docs/playlists.md), but are not wired to mobile.
-Room lifecycle, public/private discovery, Join/leave, invitations, protected
-join codes and authorization-aware realtime are implemented and documented in
-the [room contract](backend/docs/rooms.md), also not wired to mobile. Room
-visibility is separate from vote eligibility; licensed invitee-only voting and
-location/time policies remain unavailable pending their policy/evidence gates.
-The current mobile playlist create screen defaults to private and must be
-corrected to public/everyone when client integration resumes. The song catalog
-routes are implemented and documented separately.
-The authenticated in-app notification API provides durable unread/read state
-and typed resource references; playlist invitation producers are wired, while
-other resource producers and mobile wiring remain pending. Native notification
-permission and server push registration or delivery are not implemented. The
-development-only seed command now includes representative public/private rooms
-hosted by the persistent demo accounts; its behavior is documented in
-[development demo data](backend/docs/development-demo.md).
+Follow the [backend setup guide](backend/README.md) for local services, migrations and demo data. The
+[room contract](backend/docs/rooms.md) covers visibility, invitations, join codes and Nearby access.
+The [playback contract](backend/docs/playback.md) covers host controls and transition acknowledgements.
+
+The development catalog can include 40 iTunes metadata entries and three Audius demo tracks.
+Only the Audius entries have streams for the room player. The guarded demo seed adds these tracks
+and representative rooms and playlists. See the [catalog documentation](backend/data/SONG_CATALOG.md)
+and the [Audius backend handoff](backend/docs/AUDIUS_BACKEND_HANDOFF.md).
 
 ## Checks
 
@@ -95,6 +67,7 @@ Run inside `mobile/`:
 ```bash
 npm run typecheck
 npm run lint
+node --test tests/*.test.cjs
 ```
 
 Backend verification (from `backend/`):
@@ -107,6 +80,4 @@ The backend tests require the isolated PostgreSQL `cuevo_test` database; see
 the [backend setup guide](backend/README.md) for the documented port override
 and migration procedure.
 
-TypeScript and linting passed for the latest session changes on 2026-11-21. Mock account/membership seed integrity was checked. Selected flows have been inspected in Expo Go on iOS Simulator; full regression, later Settings/Help interactions and physical-device/Android behavior remain unverified. A native keyboard-language-switcher crash is documented in the handoff. Earlier web/native build checks do not validate the current full UI.
-
-Home, room/playlist lists and universal search include two-second skeleton previews. Static Home header/banner stay visible. See the [session handoff](doc/SESSION_HANDOFF.md) for replay behavior and integration limits.
+See the [session handoff](doc/SESSION_HANDOFF.md) for verified flows and remaining device checks.

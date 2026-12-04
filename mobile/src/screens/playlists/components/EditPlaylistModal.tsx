@@ -1,9 +1,10 @@
+import PopModal, { PopModalPanel } from '../../../components/PopModal';
 import { useThemedStyles } from '../../../theme/useThemedStyles';
 import { useAppColors } from '../../../theme/useAppColors';
 import ModalSurface from '../../../components/ModalSurface';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import PrimaryButton from '../../../components/PrimaryButton';
 import { playlistEditPolicy, type Playlist, type PlaylistDetails } from '../../../data/mockPlaylists';
@@ -37,10 +38,10 @@ export default function EditPlaylistModal({ playlist, onClose, onSave }: { playl
       <Ionicons name={selected ? 'checkmark-circle' : 'ellipse'} size={22} color={selected ? colors.primary : '#DDD5CC'} />
     </Pressable>;
   }
-  return <Modal transparent animationType="fade" onRequestClose={close}>
+  return <PopModal transparent onRequestClose={close}>
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={[styles.overlay, { paddingTop: Math.max(insets.top, 20), paddingBottom: Math.max(insets.bottom, 20) }]}>
       <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel="Cancel playlist edits" />
-      <View style={styles.sheet} accessibilityViewIsModal onAccessibilityEscape={close}>
+      <PopModalPanel style={styles.sheet} accessibilityViewIsModal onAccessibilityEscape={close}>
         <ModalSurface />
         <View style={styles.header}><Text accessibilityRole="header" style={styles.title}>Edit playlist</Text><Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close playlist editor" style={styles.close}><Ionicons name="close" size={24} color={colors.textSecondary} /></Pressable></View>
         <ScrollView style={styles.formScroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.form}>
@@ -62,9 +63,9 @@ export default function EditPlaylistModal({ playlist, onClose, onSave }: { playl
           </View>
           <PrimaryButton disabled={saving} label={saving ? "Saving…" : "Save changes"} onPress={save} />
         </ScrollView>
-      </View>
+      </PopModalPanel>
     </KeyboardAvoidingView>
-  </Modal>;
+  </PopModal>;
 }
 const baseStyles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'center', paddingHorizontal: 20, backgroundColor: 'rgba(35,27,24,0.3)' },

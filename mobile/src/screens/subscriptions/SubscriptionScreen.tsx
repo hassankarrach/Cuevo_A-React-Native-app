@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Path } from 'react-native-svg';
+import CurvedPanelTop from '../../components/CurvedPanelTop';
 import SubscriptionBackground from './SubscriptionBackground';
 
 import { useBilling } from '../../state/BillingContext';
@@ -85,9 +85,7 @@ export default function SubscriptionScreen() {
       </SafeAreaView>
     </View>
     <View style={[styles.footer, { backgroundColor: '#FFFCF8', paddingBottom: Math.max(insets.bottom, 20) + 12, paddingLeft: Math.max(insets.left, 20), paddingRight: Math.max(insets.right, 20) }]}>
-      <Svg pointerEvents="none" accessible={false} width={width} height={64} viewBox={`0 0 ${width} 64`} style={styles.footerCurve}>
-        <Path d={`M0 26 Q12 0 32 0 H${width * 0.23} C${width * 0.32} 0 ${width * 0.34} 36 ${width * 0.5} 36 S${width * 0.68} 0 ${width * 0.77} 0 H${width - 32} Q${width} 0 ${width} 26 V64 H0 Z`} fill="#FFFCF8" />
-      </Svg>
+      <CurvedPanelTop width={width} fill="#FFFCF8" />
       <View accessibilityLabel="99 DH" style={styles.priceRow}><Text style={styles.price}>99</Text><Text style={styles.currency}>DH</Text></View>
       <Text style={[styles.planBadgeLabel, { color: '#A35D39' }]}>YOUR NEXT UPGRADE</Text>
       <Text style={[styles.planName, { color: '#231B18' }]}>Cuevo Plus</Text>
@@ -112,7 +110,6 @@ const baseStyles = StyleSheet.create({
   benefit: { flexDirection: 'row', alignItems: 'center', gap: 9, width: '100%', minHeight: 42, paddingHorizontal: 15, paddingVertical: 9, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.74)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.95)' },
   benefitLabel: { flex: 1, textAlign: 'left', fontFamily: fonts.medium, fontSize: 12, lineHeight: 18, color: colors.text },
   footer: { backgroundColor: '#FFFCF8', paddingTop: 40, marginTop: 40 },
-  footerCurve: { position: 'absolute', top: -40, left: 0 },
   planBadgeLabel: { fontFamily: fonts.semibold, fontSize: 10, lineHeight: 16, letterSpacing: 1.8, color: '#A35D39', textAlign: 'center' },
   priceRow: { position: 'absolute', top: -42, left: 0, right: 0, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: 5 },
   price: { fontFamily: fonts.bold, fontSize: 54, lineHeight: 66, letterSpacing: -2.5, color: '#FF6B2C' },

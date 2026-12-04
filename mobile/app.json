@@ -19,6 +19,7 @@
       "expo-font",
       "expo-router",
       "expo-video",
+      ["react-native-ble-manager", { "neverForLocation": true }],
       "expo-sqlite",
       "expo-notifications",
       "expo-secure-store",

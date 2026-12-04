@@ -7,19 +7,18 @@ function SectionHeading() {
   return <View style={styles.heading}><View style={styles.headingBone} /><View style={styles.linkBone} /></View>;
 }
 
-export default function HomeSkeleton() {
+export default function HomeSkeleton({ section }: { section: 'rooms' | 'playlists' }) {
   const styles = makeStyles(useAppColors());
   return <SkeletonPulse>
-    <View style={styles.section}>
+    {section === 'rooms' ? <View style={styles.section}>
       <SectionHeading />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.carousel} contentContainerStyle={styles.rooms}>
         {[0, 1, 2].map(index => <RoomCardSkeleton key={index} />)}
       </ScrollView>
-    </View>
-    <View style={styles.section}>
+    </View> : <View style={styles.section}>
       <SectionHeading />
       <View style={styles.playlists}>{[0, 1, 2, 3].map(index => <PlaylistCardSkeleton key={index} />)}</View>
-    </View>
+    </View>}
   </SkeletonPulse>;
 }
 const makeStyles = (colors: AppColors) => StyleSheet.create({

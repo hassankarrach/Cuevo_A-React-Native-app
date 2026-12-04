@@ -1,6 +1,7 @@
+import PopModal, { PopModalPanel } from '../../../components/PopModal';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRef, useState } from 'react';
-import { Alert, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import ModalSurface from '../../../components/ModalSurface';
 import PrimaryButton from '../../../components/PrimaryButton';
 import { useServerRooms } from '../../../state/ServerRoomsContext';
@@ -23,18 +24,18 @@ export default function RoomCodeModal({ id, isPrivate, onClose, onChanged }: { i
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not change room code.'); }
     finally { pending.current = false; setBusy(false); }
   }
-  return <Modal transparent animationType="fade" onRequestClose={close}>
+  return <PopModal transparent onRequestClose={close}>
     <View style={styles.overlay}><Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel="Close room code" />
-      <View style={styles.sheet} accessibilityViewIsModal onAccessibilityEscape={close}><ModalSurface />
+      <PopModalPanel style={styles.sheet} accessibilityViewIsModal onAccessibilityEscape={close}><ModalSurface />
         <View style={styles.header}><Text style={styles.title}>Room code</Text><Pressable style={styles.close} onPress={close} accessibilityRole="button" accessibilityLabel="Close room code"><Ionicons name="close" size={24} color={colors.textSecondary} /></Pressable></View>
         {isPrivate && <Text style={styles.copy}>People must accept your invitation before using a code to join this private room.</Text>}
         {code && <><Text selectable accessibilityLabel={`Room code ${code.code}`} style={styles.code}>{code.code}</Text><Text style={styles.copy}>Expires {new Date(code.expiresAt).toLocaleString()}</Text></>}
         {!!error && <Text accessibilityRole="alert" style={styles.copy}>{error}</Text>}
         <PrimaryButton disabled={busy} label={busy ? 'Updating…' : code ? 'Replace code' : 'Generate new code'} onPress={() => Alert.alert('Generate a new code?', 'The previous code will stop working.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Generate', onPress: () => { void change(false); } }])} />
         <Pressable disabled={busy} style={styles.revoke} accessibilityRole="button" onPress={() => Alert.alert('Disable room code?', 'The current code will stop working immediately.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Disable', style: 'destructive', onPress: () => { void change(true); } }])}><Text style={styles.copy}>Disable current code</Text></Pressable>
-      </View>
+      </PopModalPanel>
     </View>
-  </Modal>;
+  </PopModal>;
 }
 const baseStyles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'center', paddingHorizontal: 20, backgroundColor: 'rgba(35,27,24,0.3)' },

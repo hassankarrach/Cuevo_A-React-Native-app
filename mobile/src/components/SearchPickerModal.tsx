@@ -1,8 +1,9 @@
+import PopModal, { PopModalPanel } from './PopModal';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import { useAppColors } from '../theme/useAppColors';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../theme/colors';
 import { fonts } from '../theme/fonts';
@@ -28,11 +29,11 @@ function Picker({ onClose, title, placeholder, children }: Props) {
 
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
-  return <Modal transparent animationType="fade" onRequestClose={onClose}>
+  return <PopModal transparent onRequestClose={onClose}>
     <ToastViewport>
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={[styles.overlay, { paddingTop: Math.max(insets.top, 24), paddingBottom: Math.max(insets.bottom, 24) }]}>
       <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel={`Close ${title.toLowerCase()}`} />
-      <View style={styles.sheet} accessibilityViewIsModal onAccessibilityEscape={onClose}>
+      <PopModalPanel style={styles.sheet} accessibilityViewIsModal onAccessibilityEscape={onClose}>
         <ModalSurface />
         <View style={styles.header}>
           <Text accessibilityRole="header" style={styles.title}>{title}</Text>
@@ -48,10 +49,10 @@ function Picker({ onClose, title, placeholder, children }: Props) {
         <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.results}>
           {query.trim() ? children(query.trim().toLocaleLowerCase()) : <Text style={styles.hint}>Type to search.</Text>}
         </ScrollView>
-      </View>
+      </PopModalPanel>
     </KeyboardAvoidingView>
     </ToastViewport>
-  </Modal>;
+  </PopModal>;
 }
 
 const baseStyles = StyleSheet.create({

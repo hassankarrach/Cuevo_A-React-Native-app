@@ -13,8 +13,8 @@ import RoomHeaderBackground from './RoomHeaderBackground';
 export type RoomHeaderDetails = { name: string; host: string; genres: string; participants: number; visibility?: 'public' | 'private' };
 const time = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
-type Props = { room: RoomHeaderDetails; playback: Playback; isHost: boolean; controlsEnabled?: boolean; onToggle: () => void; onNext: () => void; onSeek: (seconds: number) => void };
-export default function RoomHeaderCard({ room, playback, isHost, controlsEnabled = true, onToggle, onNext, onSeek }: Props) {
+type Props = { room: RoomHeaderDetails; playback: Playback; isHost: boolean; controlsEnabled?: boolean; onToggle: () => void; onNext: () => void; onSeek?: (seconds: number) => void; playbackStatus?: 'idle' | 'starting' | 'playing' | 'paused' | 'error' | 'ended' };
+export default function RoomHeaderCard({ room, playback, isHost, controlsEnabled = true, onToggle, onNext, onSeek, playbackStatus }: Props) {
   const styles = useThemedStyles(baseStyles);
   const colors = useAppColors();
 
@@ -26,8 +26,11 @@ export default function RoomHeaderCard({ room, playback, isHost, controlsEnabled
   const elapsed = playback.currentId ? Math.min(playback.elapsed, duration) : 0;
   const progress = duration ? elapsed / duration : 0;
   const canControl = controlsEnabled && isHost && !playback.ended;
-  const canSeek = canControl && !!playback.currentId && duration > 0;
-  const status = playback.ended ? 'Room ended' : !track ? 'Queue is empty' : !playback.currentId ? 'Ready to play' : playback.isPlaying ? 'Now playing' : 'Paused';
+  const canSeek = canControl && !!onSeek && !!playback.currentId && duration > 0;
+  const canPause = playback.isPlaying || playbackStatus === 'starting';
+  const status = playback.ended ? 'Room ended' : playbackStatus === 'starting' ? 'Starting playback…'
+    : playbackStatus === 'error' ? 'Audio unavailable' : !track ? 'Queue is empty'
+      : !playback.currentId ? 'Ready to play' : playback.isPlaying ? 'Now playing' : 'Paused';
   return <View style={styles.card}>
     <RoomHeaderBackground />
     <Text numberOfLines={1} style={styles.roomMeta}>Hosted by {room.host}{room.genres ? ` · ${room.genres}` : ''}</Text>
@@ -42,12 +45,12 @@ export default function RoomHeaderCard({ room, playback, isHost, controlsEnabled
     <View style={styles.controls}>
       <Text style={styles.controlNote}>{playback.ended ? 'Playback ended' : isHost ? 'Playing on your device' : `${room.host} controls playback`}</Text>
       <View style={styles.buttons}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Restart song" disabled={!canSeek} onPress={() => onSeek(0)} style={[styles.smallButton, !canSeek && styles.disabled]}><Ionicons name="refresh" size={21} color="#FFFFFF" /></Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={playback.isPlaying ? 'Pause playback' : 'Start playback'} disabled={!canControl || !track} onPress={onToggle} style={[styles.playButton, (!canControl || !track) && styles.disabled]}><Ionicons name={playback.isPlaying ? 'pause' : 'play'} size={23} color={colors.primary} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Restart song" disabled={!canSeek} onPress={() => onSeek?.(0)} style={[styles.smallButton, !canSeek && styles.disabled]}><Ionicons name="refresh" size={21} color="#FFFFFF" /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={canPause ? 'Pause playback' : 'Start playback'} disabled={!canControl || !track} onPress={onToggle} style={[styles.playButton, (!canControl || !track) && styles.disabled]}><Ionicons name={canPause ? 'pause' : 'play'} size={23} color={colors.primary} /></Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Next song" disabled={!canControl || !playback.currentId} onPress={onNext} style={[styles.smallButton, (!canControl || !playback.currentId) && styles.disabled]}><Ionicons name="play-skip-forward" size={21} color="#FFFFFF" /></Pressable>
       </View>
     </View>
-    <Pressable style={styles.seekTarget} disabled={!canSeek} accessibilityRole={canSeek ? 'adjustable' : 'progressbar'} accessibilityLabel="Song progress" accessibilityState={{ disabled: !canSeek }} accessibilityValue={{ min: 0, max: duration, now: elapsed, text: `${time(elapsed)} of ${time(duration)}` }} accessibilityActions={canSeek ? [{ name: 'increment', label: 'Forward ten seconds' }, { name: 'decrement', label: 'Back ten seconds' }] : []} onAccessibilityAction={event => { if (canSeek) onSeek(elapsed + (event.nativeEvent.actionName === 'increment' ? 10 : -10)); }} onLayout={event => setProgressWidth(event.nativeEvent.layout.width)} onPress={event => { if (canSeek && progressWidth) onSeek(event.nativeEvent.locationX / progressWidth * duration); }}>
+    <Pressable style={styles.seekTarget} disabled={!canSeek} accessibilityRole={canSeek ? 'adjustable' : 'progressbar'} accessibilityLabel="Song progress" accessibilityState={{ disabled: !canSeek }} accessibilityValue={{ min: 0, max: duration, now: elapsed, text: `${time(elapsed)} of ${time(duration)}` }} accessibilityActions={canSeek ? [{ name: 'increment', label: 'Forward ten seconds' }, { name: 'decrement', label: 'Back ten seconds' }] : []} onAccessibilityAction={event => { if (canSeek) onSeek?.(elapsed + (event.nativeEvent.actionName === 'increment' ? 10 : -10)); }} onLayout={event => setProgressWidth(event.nativeEvent.layout.width)} onPress={event => { if (canSeek && progressWidth) onSeek?.(event.nativeEvent.locationX / progressWidth * duration); }}>
       <View pointerEvents="none" style={styles.progressTrack}><View style={[styles.progressFill, { width: `${progress * 100}%` }]} /></View>
       <View pointerEvents="none" style={[styles.progressDot, { left: `${progress * 100}%` }]} />
     </Pressable>

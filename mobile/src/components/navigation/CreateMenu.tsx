@@ -1,10 +1,11 @@
+import PopModal, { PopModalPanel } from '../PopModal';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useAppColors } from '../../theme/useAppColors';
 import ModalSurface from '../ModalSurface';
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useRef, useState, type ComponentRef, type RefObject } from 'react';
-import { BackHandler, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ToastViewport } from '../AppToast';
@@ -108,11 +109,11 @@ export default function CreateMenu({ onClose, blurTarget }: { onClose: () => voi
 
 
   return (
-    <Modal transparent animationType="fade" onRequestClose={close}>
+    <PopModal transparent onRequestClose={close}>
       <ToastViewport>
       <KeyboardAvoidingView style={[styles.overlay, { paddingTop: Math.max(insets.top, 20), paddingBottom: Math.max(insets.bottom, 20) }]} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel="Dismiss actions" />
-        <View style={styles.sheet} accessibilityViewIsModal onAccessibilityEscape={close}>
+        <PopModalPanel style={styles.sheet} accessibilityViewIsModal onAccessibilityEscape={close}>
         <ModalSurface solid />
           <View style={styles.header}>
             {action && <Pressable disabled={saving} onPress={() => { setAction(null); setVisibility('public'); setValue(''); setError(''); setCode(Array(6).fill('')); }} accessibilityRole="button" accessibilityLabel="Back to actions" style={styles.iconButton}><Ionicons name="arrow-back" size={22} color={colors.text} /></Pressable>}
@@ -140,10 +141,10 @@ export default function CreateMenu({ onClose, blurTarget }: { onClose: () => voi
               <PrimaryButton disabled={saving} label={saving ? action === 'join' ? 'Joining…' : 'Creating…' : action === 'join' ? 'Join room' : current?.title ?? 'Continue'} onPress={action === 'join' ? join : create} />
             </View>
           </ScrollView>
-        </View>
+        </PopModalPanel>
       </KeyboardAvoidingView>
       </ToastViewport>
-    </Modal>
+    </PopModal>
   );
 }
 

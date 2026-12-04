@@ -34,10 +34,17 @@ function usePlaylistStore() {
   const refresh = useCallback(() => {
     const started = version.current, sequence = ++refreshSequence.current;
     const isCurrent = () => alive.current && sequence === refreshSequence.current;
-    return api.list().then(async next => {
-      await Promise.all([...new Set(next.flatMap(playlist => playlist.entries.map(entry => entry.songId)))].map(async id => { if (!getSong(id)) await loadPlaylistSong(request, id).catch(() => undefined); }));
-      if (isCurrent() && version.current === started) store(next);
-      if (isCurrent()) setError('');
+    return api.list().then(next => {
+      if (!isCurrent()) return;
+      if (version.current === started) store(next);
+      setError('');
+      const missing = [...new Set(next.flatMap(playlist => playlist.entries.map(entry => entry.songId)))]
+        .filter(id => !getSong(id));
+      if (missing.length) {
+        void Promise.allSettled(missing.map(id => loadPlaylistSong(request, id))).then(() => {
+          if (isCurrent() && current.current === next) store([...next]);
+        });
+      }
     }).catch(cause => { if (isCurrent()) setError(cause instanceof Error ? cause.message : 'Could not load playlists.'); })
       .finally(() => { if (isCurrent()) setLoading(false); });
   }, [api, request, store]);

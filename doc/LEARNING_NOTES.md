@@ -1575,3 +1575,46 @@ See [AI_ASSISTANT_LEARNING_GUIDE.md](AI_ASSISTANT_LEARNING_GUIDE.md) for the cur
 - A debounce timer waits briefly after typing before issuing requests. Effect cleanup cancels the timer, while request-generation and lifecycle checks stop older network responses from replacing the latest query. This uses the same React effect patterns as a web search box.
 - `Promise.allSettled` keeps successful categories visible when another request fails. Songs and playlists each retain their own opaque cursor, so Load more uses the server's ordering/filter boundary rather than slicing a client fixture array.
 - Song details fetch by the server UUID on mount; an in-memory artwork/metadata cache is useful for display but is not the source of truth for a direct detail link.
+
+## Playlist filters and modal pop animation — 2026-12-01
+
+- Playlist sort and visibility selections are React state applied to the current list/search results. Sorting uses a filtered copy so it never reorders the shared context array. The sheet follows the Rooms filter layout, with reset and an active-filter indicator.
+- `PopModal` shares an Animated value with its panel through React Context. Native `onShow` starts the same scale/translation spring as the account menu; animating only the panel leaves the backdrop stationary. Closing resets the value, cleanup stops the animation, and the system reduced-motion preference skips the spring. All six former native fade modals use this wrapper.
+
+## Server room queue
+
+Cuevo uses a queue-entry ID for votes and removals and a catalog song ID for suggestions and song details. A vote sets the signed-in listener's value to `-1`, `0`, or `1`. The server returns the new total and ranking; the shared queue UI subtracts the viewer's vote from the server total when adapting the data because the local preview component adds that vote when displaying the score. Each write carries the queue snapshot's room revision and a unique operation ID. A conflict triggers a fresh read so the listener can review what changed before acting again.
+
+## Audius playback preview
+
+The development-only `cuevo://audius-preview` screen streams one public Audius track with Cuevo's existing Expo Video player. A progressive audio URL works without rendering a video view on the iPhone simulator. The player reports playback progress and emits `playToEnd` when the track finishes. The preview's “Seek to last 5 seconds” control makes that callback easy to check. Play, pause, resume, and completion were observed on the iPhone 17 simulator. The preview uses a fixed track ID and is separate from the room queue. Android hardware playback remains unverified.
+
+## Room action reporting
+
+Cuevo reports confirmed room actions through the existing account-pinned request path. A room view is recorded when opening the screen succeeds. Foreground refreshes and recovery reads do not generate separate view events. The report is detached from the room operation, so a logging error does not turn a successful room action into a visible failure. The app sends a validated device model when available and uses `unknown` otherwise.
+
+## Host settings menu
+
+The shared room page groups its host management actions in a three-dot menu and shows only the actions the current room supplies. On iOS, choosing an action closes the menu and waits for the native modal's dismissal callback before opening the editor, room code, invitations, or the End room confirmation.
+
+## Host Nearby discovery
+
+The host menu opens a dedicated Nearby discovery panel. Enable sends an explicit request to assign a UUID or retrieve the active one. Disable revokes the server mapping. The room snapshot carries no discovery status, so opening the panel does not assume whether the mapping exists. The panel shows the result only after a confirmed request. Bluetooth broadcasting and scanning are separate client steps.
+
+## Nearby room scanning on Android
+
+Rooms → Nearby starts a foreground Bluetooth scan when the user taps Scan nearby. The Android APK requests Bluetooth permissions and listens for advertisements named `Cuevo`. Each advertisement carries the room’s discovery UUID as a BLE service UUID. The scanner filters and deduplicates IDs, then asks the authenticated room lookup endpoint which rooms the viewer can access. Results use server room IDs and open the regular room screen. Stopping, leaving the screen, or backgrounding the app cancels the scan. The radar is visual feedback for scanning, with no GPS location or distance derived from Bluetooth.
+
+The Nearby page uses a flat map overlay and solid translucent radar fills. The sweep still rotates during scanning and respects Reduce Motion.
+
+The Nearby results panel shares the Cuevo Plus curved SVG edge. The orange scan control sits in the center of the curve, inside the panel’s touch bounds, and switches to Stop while scanning. The results scroll independently inside the half-height panel.
+
+## Room participant photos
+
+The room reads each participant’s profile through the signed-in viewer’s session and fetches photo bytes only when the profile response includes an avatar URL. The shared participant row renders the resulting image URI or the participant’s initial. Room focus and foreground refresh re-read the profile so photo and privacy changes can be picked up.
+
+## Host Audius playback
+
+The server picks the room’s current queue entry. The host resolves that entry’s song UUID to an Audius source and mounts an Expo Video player for the server’s transition ID. Changing the key releases the old native player. Playing, completion and error events submit transition-scoped acknowledgements in order. The app checks a fresh revision before each callback write so votes can change the queue without turning an old callback into an action on a different track.
+
+Home renders its room and playlist sections independently. Playlist snapshots can render before their song metadata finishes loading. The room page likewise renders its authorized details while the queue and playback reads finish.

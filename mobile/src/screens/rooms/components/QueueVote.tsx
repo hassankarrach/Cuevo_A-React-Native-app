@@ -8,7 +8,6 @@ import { fonts } from '../../../theme/fonts';
 
 import type { Vote } from '../../../state/roomQueue';
 
-// Local interaction preview; server membership and vote totals will be wired later.
 export default function QueueVote({ score, song, vote, onVote, disabled = false }: { score: number; song: string; vote: Vote; onVote: (vote: Vote) => void; disabled?: boolean }) {
   const styles = useThemedStyles(baseStyles);
   const colors = useAppColors();

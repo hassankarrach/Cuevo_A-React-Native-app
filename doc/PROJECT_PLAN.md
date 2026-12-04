@@ -273,6 +273,23 @@ Suggested defense sequence: clean setup; account creation/verification/recovery/
 
 Both teammates must be able to explain why the backend is authoritative, how access rights are enforced, and how concurrent actions are resolved.
 
+## Recruiter demo after project completion
+
+Saved decision — 2026-12-01: revisit **Appetize** after finishing Cuevo so recruiters can try the native mobile app from a browser link, without installing it. This is future portfolio work; no Appetize account, upload or deployment has been created as part of this decision.
+
+Appetize runs a native app in a virtual mobile device in the browser; it does not convert Cuevo into a web app or host its backend. Start with the [Appetize documentation](https://docs.appetize.io/) and [upload guide](https://docs.appetize.io/platform/app-management/uploading-apps). Recheck supported build formats, pricing, session limits and device-feature support when implementing this plan.
+
+- [ ] Finish project implementation and final acceptance first.
+- [ ] Coordinate a public HTTPS API deployment, PostgreSQL and demo accounts/sample data with the backend teammate. Backend deployment and seed data remain teammate-owned.
+- [ ] Configure the frontend's `EXPO_PUBLIC_API_URL` for the hosted API and create a standalone build that runs without the local Mac or Metro. The existing Android APK preview profile in `mobile/eas.json` is a starting point; verify the artifact against Appetize's current requirements.
+- [ ] Upload the build to Appetize and verify login, room discovery, playlists and the main demonstration flow from an external browser. Check which native/device features can be demonstrated there.
+- [ ] Add a “Try Cuevo” link to the portfolio/project page and README, with demo access instructions, screenshots and a short walkthrough video. An Android APK download can be an additional option.
+- [ ] Keep the hosted API/database and Appetize demo available while applying for jobs; refresh the uploaded build after relevant releases.
+
+Backend teammate request — draft only, not sent:
+
+> Hi, GPTato here. After Cuevo is finished, we plan to let recruiters try the native app through Appetize in their browser. The demo needs an API reachable outside our development machines. Please prepare an HTTPS backend deployment with PostgreSQL, persistent avatar storage and demo accounts/sample data, then share the API URL and required client configuration.
+
 ## UI checkpoint and requirement discrepancy — 2026-11-21
 
 The mobile UI now includes discovery controls, actual queue covers, data-driven badges, Plus offer/payment/review pages, Settings saved-card summaries and two-second skeleton previews. These do not complete backend, payment or mandatory acceptance criteria.

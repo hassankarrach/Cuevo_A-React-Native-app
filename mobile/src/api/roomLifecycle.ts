@@ -34,6 +34,18 @@ export function parseRoomInvitation(value: unknown): RoomInvitation {
   if (!['pending', 'accepted', 'declined', 'revoked'].includes(String(item.status)) || !date(item.createdAt) || !date(item.updatedAt)) throw invalid();
   return item as RoomInvitation;
 }
+export const isDiscoveryId = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+
+export type NearbyRoom = { id: string; name: string; visibility: 'public' | 'private' };
+
+export async function lookupNearbyRoom(request: RoomRequest, identifier: string): Promise<NearbyRoom> {
+  if (!isDiscoveryId(identifier)) throw invalid();
+  const result = object(await request(`/api/v1/rooms/discovery/${identifier}`));
+  if (typeof result.name !== 'string' || result.status !== 'active'
+    || (result.visibility !== 'public' && result.visibility !== 'private')) throw invalid();
+  return { id: id(result.roomId), name: result.name, visibility: result.visibility };
+}
+
 export class RoomApi {
   constructor(private request: RoomRequest, private operationId: () => string) {}
   async list(query = '') {
@@ -87,6 +99,18 @@ export class RoomApi {
   async respond(invitation: RoomInvitation, response: 'accepted' | 'declined') {
     // Room responses are recipient-scoped and do not require reading a private room first.
     return this.invitation(await this.request(`/api/v1/rooms/invitations/${id(invitation.id)}/respond`, { method: 'POST', body: { response } }), invitation.roomId, response, invitation.id, invitation.inviteeAccountId);
+  }
+  async enableDiscovery(room: ServerRoom) {
+    this.permit(room, 'canManage');
+    const path = `/api/v1/rooms/${id(room.id)}/discovery`;
+    const result = object(await this.request(path, { method: 'POST' }));
+    const identifier = id(result.identifier);
+    if (result.roomId !== room.id || !isDiscoveryId(identifier)) throw invalid();
+    return identifier;
+  }
+  async disableDiscovery(room: ServerRoom) {
+    this.permit(room, 'canManage');
+    await this.request(`/api/v1/rooms/${id(room.id)}/discovery`, { method: 'DELETE' });
   }
   async rotateCode(room: ServerRoom): Promise<RoomJoinCode> {
     this.permit(room, 'canManage');

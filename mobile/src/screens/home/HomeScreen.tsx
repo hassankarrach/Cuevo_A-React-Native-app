@@ -1,6 +1,6 @@
 import { useAppColors, type AppColors } from '../../theme/useAppColors';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -18,14 +18,6 @@ export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const { loading: roomsLoading, refresh: refreshRooms } = useServerRooms();
   const { loading: playlistsLoading, refresh: refreshPlaylists } = usePlaylists();
-  // Only an uncached first mount gets a minimum skeleton duration.
-  const [minimumElapsed, setMinimumElapsed] = useState(() => !roomsLoading && !playlistsLoading);
-  useEffect(() => {
-    if (minimumElapsed) return;
-    const timer = setTimeout(() => setMinimumElapsed(true), 2000);
-    return () => clearTimeout(timer);
-  }, [minimumElapsed]);
-  const loading = roomsLoading || playlistsLoading || !minimumElapsed;
   useFocusEffect(useCallback(() => {
     void refreshRooms(); void refreshPlaylists();
   }, [refreshRooms, refreshPlaylists]));
@@ -34,10 +26,8 @@ export default function HomeScreen() {
       <StatusBar style={colors.dark ? 'light' : 'dark'} />
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.sections, { paddingBottom: 65 + Math.max(insets.bottom, 16) + 24 }]}>
         <View style={styles.hero}><HomeHero /></View>
-        {loading ? <HomeSkeleton /> : <>
-          <HomeRooms />
-          <HomePlaylists />
-        </>}
+        {roomsLoading ? <HomeSkeleton section="rooms" /> : <HomeRooms />}
+        {playlistsLoading ? <HomeSkeleton section="playlists" /> : <HomePlaylists />}
       </ScrollView>
     </SafeAreaView>
   );

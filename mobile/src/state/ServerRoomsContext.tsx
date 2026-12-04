@@ -2,9 +2,13 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AppState } from 'react-native';
 import { uuid } from 'expo';
 import { useAuth } from './AuthContext';
-import { ApiError } from '../api/client';
+import { ApiError, getClientMetadata } from '../api/client';
 import { mergeServerRoom, parseServerRoom, type ServerRoom } from '../api/serverRooms';
 import { RoomApi, type RoomDetails, type RoomInvitation } from '../api/roomLifecycle';
+
+type RoomAction = 'room.create' | 'room.view' | 'room.join' | 'room.leave' | 'room.end'
+  | 'room.invite' | 'room.revoke_invitation' | 'room.respond_invitation'
+  | 'room.redeem_join_code' | 'room.rotate_join_code';
 
 function useRoomStore() {
   const { account, requestForAccount } = useAuth();
@@ -19,6 +23,12 @@ function useRoomStore() {
     if (!accountId) return Promise.reject(new Error('Sign in to use rooms.'));
     return requestForAccount(accountId, ...args);
   }, [accountId, requestForAccount]);
+  const recordAction = useCallback((actionName: RoomAction) => {
+    const metadata = getClientMetadata();
+    if (metadata.platform === 'unknown') return;
+    // Reporting is best effort and must not change the result of a room action.
+    void request('/api/v1/actions', { method: 'POST', body: { actionName, ...metadata } }).catch(() => undefined);
+  }, [request]);
   const api = useMemo(() => new RoomApi(request, uuid.v4), [request]);
   const store = useCallback((next: Record<string, ServerRoom>) => { if (alive.current) { snapshot.current = next; setRooms(next); } }, []);
   const observe = useCallback((value: unknown) => {
@@ -60,40 +70,48 @@ function useRoomStore() {
     } finally { pending.current = false; if (alive.current) setBusy(false); }
   }
   const currentRoom = (id: string) => { const room = snapshot.current[id]; if (!room) throw new Error('Open the room again before making changes.'); return room; };
-  async function mutate(id: string, operation: (room: ServerRoom) => Promise<ServerRoom>, reviewedRevision?: string) {
+  async function mutate(id: string, operation: (room: ServerRoom) => Promise<ServerRoom>, reviewedRevision?: string, actionName?: RoomAction) {
     return run(async () => {
       const room = currentRoom(id);
       if (reviewedRevision && room.revision !== reviewedRevision) throw new Error('This room changed. Refresh and review before trying again.');
-      const result = await operation(room); observe(result); return result;
+      const result = await operation(room);
+      observe(result);
+      if (actionName) recordAction(actionName);
+      return result;
     }, id);
   }
   return {
-    rooms, getRooms, observe, forget, loading, error, busy, refresh, loadRoom, searchRooms, request,
-    createRoom: (name: string, visibility: 'public' | 'private') => run(async () => { const room = await api.create(name, visibility); observe(room); return room.id; }),
-    joinByCode: (code: string) => run(async () => { const room = await api.redeem(code); observe(room); return room; }),
-    join: (id: string, revision?: string) => mutate(id, room => api.join(room), revision),
-    leave: (id: string, revision?: string) => mutate(id, room => api.leave(room), revision),
-    end: (id: string, revision?: string) => mutate(id, room => api.end(room), revision),
+    rooms, getRooms, observe, forget, loading, error, busy, refresh, loadRoom, searchRooms, request, recordAction,
+    createRoom: (name: string, visibility: 'public' | 'private') => run(async () => { const room = await api.create(name, visibility); observe(room); recordAction('room.create'); return room.id; }),
+    joinByCode: (code: string) => run(async () => { const room = await api.redeem(code); observe(room); recordAction('room.redeem_join_code'); return room; }),
+    join: (id: string, revision?: string) => mutate(id, room => api.join(room), revision, 'room.join'),
+    leave: (id: string, revision?: string) => mutate(id, room => api.leave(room), revision, 'room.leave'),
+    end: (id: string, revision?: string) => mutate(id, room => api.end(room), revision, 'room.end'),
     update: (id: string, details: RoomDetails, revision?: string) => mutate(id, room => api.update(room, details), revision),
     invitations, loadInvitations, sentInvitations,
     invite: (id: string, recipientId: string) => run(async () => {
       const result = await api.invite(currentRoom(id), recipientId);
+      recordAction('room.invite');
       if (alive.current) setSentInvitations(current => ({ ...current, [id]: { ...current[id], [recipientId]: result.id } }));
       await loadRoom(id); return result;
     }, id),
     revoke: (id: string, invitationId: string) => run(async () => {
       const result = await api.revoke(currentRoom(id), invitationId);
+      recordAction('room.revoke_invitation');
       if (alive.current) setSentInvitations(current => ({ ...current, [id]: Object.fromEntries(Object.entries(current[id] ?? {}).filter(([, value]) => value !== invitationId)) }));
       await loadRoom(id); return result;
     }, id),
     respondInvitation: (invitation: RoomInvitation, response: 'accepted' | 'declined') => run(async () => {
       try {
         await api.respond(invitation, response);
+        recordAction('room.respond_invitation');
         if (alive.current) setInvitations(current => current.filter(item => item.id !== invitation.id));
         await refresh();
       } catch (cause) { await loadInvitations().catch(() => undefined); throw cause; }
     }),
-    rotateCode: (id: string) => run(async () => { const result = await api.rotateCode(currentRoom(id)); await loadRoom(id); return result; }, id),
+    enableDiscovery: (id: string) => run(() => api.enableDiscovery(currentRoom(id)), id),
+    disableDiscovery: (id: string) => run(() => api.disableDiscovery(currentRoom(id)), id),
+    rotateCode: (id: string) => run(async () => { const result = await api.rotateCode(currentRoom(id)); recordAction('room.rotate_join_code'); await loadRoom(id); return result; }, id),
     revokeCode: (id: string) => run(async () => { await api.revokeCode(currentRoom(id)); await loadRoom(id); }, id),
   };
 }

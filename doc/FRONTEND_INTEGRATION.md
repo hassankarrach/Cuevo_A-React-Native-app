@@ -122,3 +122,27 @@ Implementation checks for this slice: `npm --prefix mobile run typecheck`, `npm 
 - Song/playlist results have independent cursors and Load more controls, deduplicated appended results, repeated-cursor rejection, and partial-failure/retry handling. Query changes, closing/unmounting and new searches invalidate older request/page results. The input follows the catalog's 100-character query limit. Existing grouping, rows, artwork treatment and modal layout remain; bundled artwork is matched only by provider identity through the existing song parser.
 - Playlist result navigation uses the existing detail flow, which rereads authorization. UUID song detail routes now request `/songs/{id}` even without cached metadata, validate the returned identity, and show loading/error/retry. Fixture-only song routes remain available to unfinished areas. Source links appear only for available HTTPS references; missing provider mappings do not imply playable audio.
 - No backend or assistant files were modified. No merge/commit/push was performed. Live acceptance and regression-suite execution remain deferred. Final checks should cover title/artist/album search, server playlist name matching, privacy-filtered results, query replacement while requests/pages are pending, category-specific failures/retry, cursor pagination/deduplication, direct song links/missing IDs, absent artwork/source mappings and account switching.
+
+## Track Vote REST integration — 2026-12-03
+
+Backend commits through `83089c6` were merged with history preserved. The local development database was upgraded through `0015_room_discovery_mappings`. Backend files came from the teammate's merge.
+
+Server rooms now load the authorized queue and use the existing catalog picker to suggest tracks. The queue records upvotes, downvotes and withdrawals by entry ID. Hosts can remove any upcoming suggestion and suggesters can remove their own. Public visitors and accepted private invitees can act when the room's server permissions allow it. The client presents the confirmed score and uses the shared room revision for writes. Rejected writes trigger a fresh read and surface an error. Queue refresh is tied to opening or foregrounding the room and completing a local write. Room and playlist WebSocket subscriptions and two-account acceptance remain open.
+
+F10 exposes playback coordination. Actual audio still depends on selecting a provider and SDK, obtaining playable catalog references and validating start/completion callbacks on a real phone. The merged backend also supplies demo entitlements, offline playlist replay, BLE identifier lookup and browser compatibility contracts. Their client implementations remain open.
+
+## Room action logging — 2026-12-03
+
+Confirmed room views, creation, join/leave/end, code redemption and rotation, and invitation send/respond/revoke report their allowlisted names to `POST /api/v1/actions`. Reporting uses the acting account’s authenticated request and is best effort. It carries the action name and bounded client metadata. HTTP requests include the same diagnostic metadata headers. The backend derives actor and timestamp. Code values, room/account IDs, and user input are excluded from the action body. Unavailable device models are sent as `unknown`.
+
+Opening an existing room on the iPhone 17 simulator persisted a `room.view` event in the development database with platform `ios` and app version `1.0.0`. The simulator did not supply a device model. Remaining room mutations were checked through lint, typecheck and the client regression suite without changing existing rooms or invitations for acceptance. Song-related integrations, including Audius and playback, are on standby.
+
+## Audius rooms and Android Nearby — 2026-12-04
+
+The mobile room reads the server’s playback snapshot and queue. Only the host’s active room screen mounts a native Audius player. Play selects the highest-ranked entry on the server. Native start, finish and failure events report the matching transition. The catalog contains 40 iTunes metadata entries and three seeded Audius streams. The current picker can suggest either kind, so a metadata-only entry reports audio unavailable if selected for playback.
+
+Simulator acceptance in Alex Nearby Test verified native playback progress and exactly one completion advancing from Mercy In The Dirt to Golden Falcon. Hassan’s Android vote for Golden Falcon was stored before advancement. That vote came after the first track started. A pre-voted first start, native mid-track failure, playlist playback and physical Android host audio remain open. Room views refresh on focus and foreground, and realtime subscriptions remain deferred.
+
+Android Nearby resolves an advertised UUID through the authenticated room discovery endpoint. Host Enable Nearby registers the room UUID, and a foreground Mac beacon advertises it separately. Hassan’s phone discovered the room after enabling Bluetooth and Location. Private discovery continues to follow the room’s access rules.
+
+Participant images use the viewer’s authenticated profile and avatar routes. A private photo stays hidden under the current backend contract. Home renders Rooms and Playlists independently, playlist song metadata loads after the list is available, and room details can render before queue/playback loading finishes.
