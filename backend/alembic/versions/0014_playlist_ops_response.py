@@ -17,7 +17,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # This descriptive revision exceeds Alembic's default version column width.
+    # Preserve room for the original long revision ID in the version table.
     op.alter_column(
         "alembic_version",
         "version_num",
