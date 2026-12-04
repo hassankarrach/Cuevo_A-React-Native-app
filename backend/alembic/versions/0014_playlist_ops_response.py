@@ -1,6 +1,6 @@
 """Persist original add/remove playlist operation responses.
 
-Revision ID: 0014_playlist_operation_responses
+Revision ID: 0014_playlist_ops_response
 Revises: 0013_demo_subscriptions
 Create Date: 2026-12-02
 
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 
 
-revision = "0014_playlist_operation_responses"
+revision = "0014_playlist_ops_response"
 down_revision = "0013_demo_subscriptions"
 branch_labels = None
 depends_on = None

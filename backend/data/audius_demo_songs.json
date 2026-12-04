@@ -1,0 +1,44 @@
+[
+  {
+    "title": "Mercy In The Dirt",
+    "artist": "yaneisy",
+    "album": null,
+    "durationMs": 160000,
+    "genres": ["Electronic"],
+    "releaseDate": "2026-11-27",
+    "source": {
+      "provider": "Audius",
+      "trackId": "yNxE28E",
+      "url": "https://audius.co/5d7a25d8/mercy-in-the-dirt",
+      "retrievedOn": "2026-12-03"
+    }
+  },
+  {
+    "title": "Golden Falcon",
+    "artist": "Mike Shinoda",
+    "album": null,
+    "durationMs": 199000,
+    "genres": ["Electronic"],
+    "releaseDate": "2021-04-21",
+    "source": {
+      "provider": "Audius",
+      "trackId": "z2Jgq",
+      "url": "https://audius.co/mikeshinoda/golden-falcon-373163",
+      "retrievedOn": "2026-12-03"
+    }
+  },
+  {
+    "title": "Unchained [electronic beat instrumental]",
+    "artist": "HOMON MUSIC",
+    "album": null,
+    "durationMs": 124000,
+    "genres": ["Electronic"],
+    "releaseDate": "2022-11-29",
+    "source": {
+      "provider": "Audius",
+      "trackId": "ZGYRq",
+      "url": "https://audius.co/gbcomposer/unchained-electronic-beat-instrumental",
+      "retrievedOn": "2026-12-03"
+    }
+  }
+]

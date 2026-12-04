@@ -3,8 +3,11 @@
 The backend implements a provider-neutral playback state contract for F10.
 The host phone alone is expected to play audio, optionally through a speaker;
 participant phones may suggest/vote and observe room state, but must not play
-synchronized audio. This backend slice does not include a music SDK, playable
-asset IDs, mobile wiring, or proof of actual audio playback.
+synchronized audio. The guarded local demo catalog contains three Audius
+provider mappings, but this backend slice does not include a playback SDK,
+mobile wiring, or proof of actual audio playback. See the
+[Audius handoff](./AUDIUS_BACKEND_HANDOFF.md) for the fixture and its
+point-in-time availability limits.
 
 ## Snapshot
 
@@ -36,8 +39,11 @@ States are `idle` (no current entry, including an empty queue), `starting`
 (host requested a start or selected the next track, awaiting host
 acknowledgment), `playing` (host-reported start success), `paused`, `error`
 (host-reported start failure), and `ended`. `failureCode` is a bounded
-host-reported code, not an arbitrary provider message. A state of `playing`
-does not prove that an SDK or audio device is producing sound.
+host-reported code, not an arbitrary provider message. The API accepts
+non-empty failure codes of 1–80 characters matching
+`^[A-Za-z0-9._-]{1,80}$`; it does not define a provider-specific enum. A
+state of `playing` does not prove that an SDK or audio device is producing
+sound.
 
 ## Host commands
 
@@ -80,15 +86,17 @@ snapshot after an invalidation or revision gap.
 
 ## Decisions and acceptance boundary
 
-D-08 remains open for provider identity/SDK, playable IDs, host availability,
+D-08 is partially resolved: the local development fixture maps three songs to
+Audius IDs. It does not select a production provider/SDK, guarantee stream
+availability, or authorize redistribution. Host availability,
 transfer/timeout, end/restart policy and provider/completion acknowledgment
-details. The `acknowledge` and `complete` endpoints are provisional
+details remain open. The `acknowledge` and `complete` endpoints are provisional
 provider-neutral host reports, not a selected SDK callback contract. Do not
-derive a playable asset from catalog provider IDs, title, album, or artwork
+derive a playable asset from unrelated catalog IDs, title, album, or artwork
 metadata. No participant audio, automatic host transfer, disconnect timeout,
 or server-side track auto-advance is implemented.
 
-Provider playback is not complete until the team jointly demonstrates the
-selected provider on a real phone and records device/OS, provider/account
-prerequisites, and failure behavior. This checkout has no mobile source or
-iOS project; no provider, paid account, or client integration was selected.
+Playback is not complete until the team jointly demonstrates the client
+integration on a real phone and records device/OS, provider/account
+prerequisites, and failure behavior. This backend checkout has no mobile
+source or iOS project. The Audius fixture is not proof of client playback.

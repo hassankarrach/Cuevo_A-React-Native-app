@@ -4,7 +4,7 @@ Cuevo combines **cue/queue + vote**: people choose what plays next and build pla
 
 A React Native music app with live track voting and collaborative playlist editing.
 
-This two-person project is integrating the mobile app with its FastAPI/PostgreSQL backend. Authentication/onboarding, playlist REST editing and catalog selection, room lifecycle REST, profiles/privacy/avatars and friendships are connected. Notifications, realtime subscriptions and remaining search wiring are pending; final live acceptance is deferred. Queue/voting/playback, OS push and production email delivery remain incomplete. Plus/payment screens are previews with no real charging. See [frontend integration](doc/FRONTEND_INTEGRATION.md) and [session handoff](doc/SESSION_HANDOFF.md) for exact scope, backend gaps and verification limits.
+Cuevo connects mobile authentication, profiles, friendships, playlists, catalog search, rooms, voting and in-app notifications to FastAPI and PostgreSQL. The backend includes three Audius demo tracks and host playback coordination. Mobile audio, realtime client subscriptions and real-device acceptance remain open. See [frontend integration](doc/FRONTEND_INTEGRATION.md) and the [Audius backend handoff](backend/docs/AUDIUS_BACKEND_HANDOFF.md).
 
 ## Development
 
@@ -66,6 +66,9 @@ catalog/search API are documented in the
 [song catalog documentation](backend/data/SONG_CATALOG.md). These records are
 metadata only, do not provide playable media or imply a playback SDK, and are
 not production defaults. Artwork files are not included or served.
+The guarded local demo seed also includes three Audius tracks whose public
+stream endpoints were verified on 2026-12-03. Availability may change; client
+integration and real-device queue playback remain outstanding.
 The current checkout contains no iOS project or mobile source, so native SDK
 integration remains a client-side task. Facebook is not supported.
 The shared HTTP/error contract is documented in the
@@ -74,9 +77,24 @@ revisioned WebSocket invalidations are implemented and documented in the
 [playlist contract](backend/docs/playlists.md), but are not wired to mobile.
 Room lifecycle, public/private discovery, Join/leave, invitations, protected
 join codes and authorization-aware realtime are implemented and documented in
-the [room contract](backend/docs/rooms.md), also not wired to mobile. Room
-visibility is separate from vote eligibility; licensed invitee-only voting and
-location/time policies remain unavailable pending their policy/evidence gates.
+the [room contract](backend/docs/rooms.md). Atomic
+queue suggestions and voting are documented in the
+[voting contract](backend/docs/voting.md). Room visibility is separate from
+vote eligibility; licensed invitee-only voting and location/time policies
+remain unavailable pending their policy/evidence gates.
+Host-managed nearby-room discovery now maps an opaque UUIDv4 to an active room
+with rotation, revocation, access-filtered authenticated lookup and room-end
+invalidation. BLE broadcast/scanning are frontend responsibilities; this
+backend implementation and its tests do not replace the required real-device
+broadcast, phone-detection and API-lookup demonstration. See the
+[room contract](backend/docs/rooms.md) and
+[security notes](backend/docs/security-and-operations.md).
+The [playback contract](backend/docs/playback.md) documents host-authorized,
+versioned state transitions and realtime invalidations. A local demo seed
+includes three Audius catalog mappings, but provider SDK/client integration
+and real-phone queue playback remain unverified under D-08; no synchronized
+participant audio is implemented. See the
+[Audius backend handoff](backend/docs/AUDIUS_BACKEND_HANDOFF.md).
 The current mobile playlist create screen defaults to private and must be
 corrected to public/everyone when client integration resumes. The song catalog
 routes are implemented and documented separately.
