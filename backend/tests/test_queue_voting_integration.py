@@ -10,7 +10,11 @@ from starlette.websockets import WebSocketDisconnect
 from app.auth.email import InMemoryEmailDelivery
 from app.auth.models import AuthSession
 from app.auth.security import keyed_digest, utc_now
-from app.catalog.importer import seed_demo_catalog
+from app.catalog.importer import (
+    AUDIUS_DEMO_DATA_PATH,
+    load_catalog,
+    seed_demo_catalog,
+)
 from app.catalog.models import Song
 from app.core.config import get_settings
 from app.db.base import Base
@@ -152,6 +156,111 @@ def _playback_command(
             **fields,
         },
     )
+
+
+def test_audius_catalog_mapping_flows_through_queue_and_idempotent_playback(
+    queue_api,
+) -> None:
+    client, delivery, _engine, _app = queue_api
+    records = load_catalog(AUDIUS_DEMO_DATA_PATH)
+    mercy = next(
+        record for record in records if record.provider_track_id == "yNxE28E"
+    )
+    golden = next(
+        record for record in records if record.provider_track_id == "z2Jgq"
+    )
+    _host_id, host_headers = _create_user(
+        client, delivery, "audius-playback-host@example.com"
+    )
+    room_id = _create_room(client, host_headers)["id"]
+
+    for record in (mercy, golden):
+        response = client.get(f"/api/v1/songs/{record.id}")
+        assert response.status_code == 200
+        assert response.json()["sources"][0]["providerName"] == "Audius"
+        assert (
+            response.json()["sources"][0]["providerTrackId"]
+            == record.provider_track_id
+        )
+
+    first_suggestion = _suggest(
+        client, room_id, host_headers, mercy.id, "1"
+    )
+    assert first_suggestion.status_code == 200, first_suggestion.text
+    second_suggestion = _suggest(
+        client,
+        room_id,
+        host_headers,
+        golden.id,
+        first_suggestion.json()["revision"],
+    )
+    assert second_suggestion.status_code == 200, second_suggestion.text
+    queue = client.get(f"/api/v1/rooms/{room_id}/queue", headers=host_headers)
+    assert queue.status_code == 200
+    assert {
+        entry["songId"] for entry in queue.json()["items"]
+    } == {str(mercy.id), str(golden.id)}
+
+    start = _playback_command(
+        client, room_id, host_headers, "play", queue.json()["revision"]
+    )
+    assert start.status_code == 200, start.text
+    assert start.json()["status"] == "starting"
+    first_entry_id = start.json()["currentEntryId"]
+    transition_id = start.json()["transitionId"]
+    ack = _playback_command(
+        client,
+        room_id,
+        host_headers,
+        "acknowledge",
+        start.json()["revision"],
+        transitionId=transition_id,
+        result="started",
+    )
+    assert ack.status_code == 200, ack.text
+    assert ack.json()["status"] == "playing"
+
+    completion_operation_id = uuid4()
+    completion_fields = {
+        "entryId": first_entry_id,
+        "transitionId": transition_id,
+    }
+    complete = _playback_command(
+        client,
+        room_id,
+        host_headers,
+        "complete",
+        ack.json()["revision"],
+        operation_id=completion_operation_id,
+        **completion_fields,
+    )
+    assert complete.status_code == 200, complete.text
+    assert complete.json()["status"] == "starting"
+    assert complete.json()["currentEntryId"] != first_entry_id
+
+    retried = _playback_command(
+        client,
+        room_id,
+        host_headers,
+        "complete",
+        ack.json()["revision"],
+        operation_id=completion_operation_id,
+        **completion_fields,
+    )
+    assert retried.status_code == 200, retried.text
+    assert retried.json()["revision"] == complete.json()["revision"]
+    assert retried.json()["currentEntryId"] == complete.json()["currentEntryId"]
+
+    stale = _playback_command(
+        client,
+        room_id,
+        host_headers,
+        "complete",
+        complete.json()["revision"],
+        **completion_fields,
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "STALE_TRANSITION"
 
 
 def test_suggestions_rank_by_net_score_then_stable_insertion_order(queue_api) -> None:
@@ -776,6 +885,54 @@ def test_host_playback_commands_empty_queue_and_failure_ack(queue_api):
     )
     assert confirmed.status_code == 200, confirmed.text
     assert confirmed.json()["status"] == "playing"
+    active_transition_id = confirmed.json()["transitionId"]
+    mid_track_failure = _playback_command(
+        client,
+        room_id,
+        host_headers,
+        "acknowledge",
+        confirmed.json()["revision"],
+        transitionId=active_transition_id,
+        result="failed",
+        failureCode="AUDIO_STREAM_INTERRUPTED",
+    )
+    assert mid_track_failure.status_code == 200, mid_track_failure.text
+    assert mid_track_failure.json()["status"] == "error"
+    assert mid_track_failure.json()["currentEntryId"] == entry_id
+    assert mid_track_failure.json()["failureCode"] == "AUDIO_STREAM_INTERRUPTED"
+    assert mid_track_failure.json()["transitionId"] is None
+
+    stale_completion = _playback_command(
+        client,
+        room_id,
+        host_headers,
+        "complete",
+        mid_track_failure.json()["revision"],
+        entryId=entry_id,
+        transitionId=active_transition_id,
+    )
+    assert stale_completion.status_code == 409
+    assert stale_completion.json()["error"]["code"] == "STALE_TRANSITION"
+
+    retry_start = _playback_command(
+        client, room_id, host_headers, "play", mid_track_failure.json()["revision"]
+    )
+    assert retry_start.status_code == 200, retry_start.text
+    assert retry_start.json()["status"] == "starting"
+    assert retry_start.json()["transitionId"] != active_transition_id
+    assert retry_start.json()["positionMs"] == 0
+    confirmed = _playback_command(
+        client,
+        room_id,
+        host_headers,
+        "acknowledge",
+        retry_start.json()["revision"],
+        transitionId=retry_start.json()["transitionId"],
+        result="started",
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["status"] == "playing"
+
     with Session(engine) as db:
         song_duration = db.scalar(
             select(Song.duration_ms).where(Song.id == songs[0])

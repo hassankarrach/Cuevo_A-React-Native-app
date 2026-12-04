@@ -135,9 +135,11 @@ acceptance.
 Host-authorized playback commands, shared revisioned snapshots, idempotent
 completion and committed realtime invalidations are implemented as a
 provider-neutral state contract; see the
-[playback contract](docs/playback.md). No provider SDK, playable catalog ID,
-mobile integration, or real-device audio proof is included, so playback is not
-end-to-end complete under D-08.
+[playback contract](docs/playback.md). A guarded local demo seed now includes
+three point-in-time checked Audius catalog mappings; the
+[Audius handoff](docs/AUDIUS_BACKEND_HANDOFF.md) records their IDs and limits.
+There is no playback SDK or mobile integration, and real-device queue playback
+remains unverified, so playback is not end-to-end complete under D-08.
 Persistent server-side Free/Plus demonstration switching is available under
 `/api/v1/subscriptions`. Plus only enables the optional invited-only playlist
 editing policy; no mandatory feature is paywalled, and no payment or paid
@@ -165,10 +167,13 @@ artifact at `backend/data/songs.json`; it is not refreshed automatically.
 Migrations create an empty catalog. The explicit `python -m
 app.catalog.importer` command imports the approved records into a guarded local
 development database only. `python -m app.dev_seed` adds the persistent demo
-accounts, deterministic three-song F07 fixture, one collaborative playlist,
-and representative public/private rooms. It is additive/idempotent and skips
-existing or user-modified demo resources. Neither command runs in production
-or from a migration. See [song
+accounts, the deterministic three-song Apple F07 playlist fixture, three
+Audius playback-demo tracks, one collaborative playlist, and representative
+public/private rooms. The Audius mappings were verified as streamable and
+ungated on 2026-12-03; availability can change and this does not establish
+long-term availability or redistribution rights. It is additive/idempotent
+and skips existing or user-modified demo resources. Neither command runs in
+production or from a migration. See [song
 catalog provenance and API contract](data/SONG_CATALOG.md) and [development
 demo data](docs/development-demo.md). Provider IDs are metadata references, not
 internal song IDs or playable media; artwork URLs and image files are not
@@ -279,10 +284,75 @@ join-code digests and revisioned room events. `0010_music_track_vote` adds
 queue/vote operations; `0011_host_playback_state` adds host-authoritative
 playback state; `0012_client_action_logs` adds authenticated, bounded
 client-action records; `0013_demo_subscriptions` adds demonstration offers and
-account plan state; `0014_playlist_operation_responses` stores original
+account plan state; `0014_playlist_ops_response` stores original
 add/remove results for safe retries and widens Alembic's version column for
 the descriptive revision ID; `0015_room_discovery_mappings` adds unique,
 revocable room discovery identifiers. Migrations never seed demo data.
+
+### Upgrading databases stamped with the original 0014 revision ID
+
+The original 0014 revision ID, `0014_playlist_operation_responses`, was
+renamed to `0014_playlist_ops_response`. A database that completed that
+migration before the rename may still have the original ID in
+`alembic_version`; Alembic cannot resolve that old ID against the current
+revision files.
+
+Back up the database and stop application writes first. Using a private
+PostgreSQL connection string in `MIGRATION_PSQL_URL` (a libpq URL such as
+`postgresql://...`, not SQLAlchemy's `postgresql+psycopg://...` URL), inspect
+the target database. Set it in a secure shell environment; do not commit it or
+put credentials in shared logs:
+
+```bash
+psql "$MIGRATION_PSQL_URL" -v ON_ERROR_STOP=1 \
+  -c "SELECT version_num FROM alembic_version;"
+psql "$MIGRATION_PSQL_URL" -v ON_ERROR_STOP=1 \
+  -c "SELECT table_name, column_name, data_type, character_maximum_length
+      FROM information_schema.columns
+      WHERE table_schema = current_schema()
+        AND ((table_name = 'alembic_version' AND column_name = 'version_num')
+          OR (table_name = 'playlist_operations' AND column_name = 'result_response'))
+      ORDER BY table_name, column_name;"
+```
+
+Only continue if the database has exactly one Alembic version row containing
+`0014_playlist_operation_responses`, `alembic_version.version_num` is
+`character varying(64)`, and `playlist_operations.result_response` exists.
+These checks establish that migration 0014 completed; do not use this procedure
+to conceal a partial migration or an unexpected revision. Change only the
+revision stamp, not the application data or schema:
+
+```bash
+psql "$MIGRATION_PSQL_URL" -v ON_ERROR_STOP=1 \
+  -c "UPDATE alembic_version
+      SET version_num = '0014_playlist_ops_response'
+      WHERE version_num = '0014_playlist_operation_responses';"
+```
+
+Proceed only if psql reports `UPDATE 1`, then confirm the new stamp and run the
+normal migration upgrade using the application's configured target database.
+Ensure the Alembic configuration resolves to the same database as
+`MIGRATION_PSQL_URL` (`ENVIRONMENT=test` uses `TEST_DATABASE_URL`; other
+environments use `DATABASE_URL`):
+
+```bash
+psql "$MIGRATION_PSQL_URL" -v ON_ERROR_STOP=1 \
+  -c "SELECT version_num FROM alembic_version;"
+alembic upgrade head
+alembic current
+```
+
+The upgrade should apply `0015_room_discovery_mappings` and report head
+`0015_room_discovery_mappings`. If any precondition, row count, or output
+differs, stop and restore/inspect the backup rather than stamping or editing
+the schema speculatively. Databases already stamped with the renamed 0014
+revision or a later revision need no stamp repair; run `alembic upgrade head`
+normally.
+
+This repair path was validated on an isolated PostgreSQL 16 database by
+upgrading to current 0014, simulating the old stored revision string, applying
+the guarded stamp update above, and running `alembic upgrade head`. Alembic
+applied `0015_room_discovery_mappings` and reported it as `(head)`.
 
 ## Tests
 

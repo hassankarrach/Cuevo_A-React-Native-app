@@ -1,7 +1,7 @@
 """Persist revocable opaque room discovery identifiers.
 
 Revision ID: 0015_room_discovery_mappings
-Revises: 0014_playlist_operation_responses
+Revises: 0014_playlist_ops_response
 Create Date: 2026-12-02
 
 """
@@ -12,7 +12,7 @@ from sqlalchemy.dialects import postgresql
 
 
 revision = "0015_room_discovery_mappings"
-down_revision = "0014_playlist_operation_responses"
+down_revision = "0014_playlist_ops_response"
 branch_labels = None
 depends_on = None
 

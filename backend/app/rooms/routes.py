@@ -835,11 +835,19 @@ def acknowledge_room_playback(
     if replay is not None:
         return replay
     _require_current_playback(db, room)
-    if (
-        room.playback_status != "starting"
-        or room.playback_transition_id != body.transition_id
-    ):
-        raise APIError(409, "STALE_TRANSITION", "The acknowledgment does not match the pending playback transition.")
+    valid_status = (
+        room.playback_status == "starting"
+        if body.result == "started"
+        else room.playback_status in {"starting", "playing"}
+    )
+    if not valid_status or room.playback_transition_id != body.transition_id:
+        raise APIError(
+            409,
+            "STALE_TRANSITION",
+            "The acknowledgment does not match the pending playback transition.",
+        )
+    if body.result == "failed" and room.playback_status == "playing":
+        room.playback_position_ms = _playback_position_now(db, room)
     room.playback_status = "playing" if body.result == "started" else "error"
     room.playback_updated_at = utc_now()
     room.playback_error_code = body.failure_code if body.result == "failed" else None

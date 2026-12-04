@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.catalog.importer import (
+    AUDIUS_DEMO_DATA_PATH,
     DEMO_CATALOG_TRACK_IDS,
     load_catalog,
     seed_catalog_records,
@@ -34,7 +35,13 @@ def empty_catalog_db():
 @pytest.fixture
 def catalog_api(empty_catalog_db):
     with Session(empty_catalog_db, autoflush=False, autocommit=False) as db:
-        seed_catalog_records(db, load_catalog())
+        seed_catalog_records(
+            db,
+            [
+                *load_catalog(),
+                *load_catalog(AUDIUS_DEMO_DATA_PATH),
+            ],
+        )
     app = create_app(get_settings())
     client = TestClient(app, raise_server_exceptions=False)
     try:
@@ -67,7 +74,7 @@ def test_catalog_search_filters_and_rejects_invalid_queries(catalog_api) -> None
         params={"q": "x", "cursor": "c" * 161},
     ).status_code == 422
     assert len(client.get("/api/v1/songs", params={"limit": 1}).json()["items"]) == 1
-    assert len(client.get("/api/v1/songs", params={"limit": 50}).json()["items"]) == 40
+    assert len(client.get("/api/v1/songs", params={"limit": 50}).json()["items"]) == 43
     assert client.get("/api/v1/songs", params={"q": "%"}).json()["items"] == []
 
 
@@ -110,8 +117,8 @@ def test_cursor_pagination_is_stable_and_bound_to_filters(catalog_api) -> None:
         next_cursor = page.json()["nextCursor"]
         if next_cursor is None:
             break
-    assert len(all_pages) == 40
-    assert len({item["id"] for item in all_pages}) == 40
+    assert len(all_pages) == 43
+    assert len({item["id"] for item in all_pages}) == 43
     assert all_pages == sorted(
         all_pages,
         key=lambda item: (
@@ -139,6 +146,40 @@ def test_song_detail_ids_are_internal_and_provider_ids_stay_separate(catalog_api
     provider_id_as_internal_id = client.get("/api/v1/songs/1538003843")
     assert provider_id_as_internal_id.status_code == 422
     assert client.get(f"/api/v1/songs/{UUID(int=0)}").status_code == 404
+
+
+def test_audius_demo_search_and_detail_return_internal_ids_and_provider_mapping(
+    catalog_api,
+) -> None:
+    client, _engine = catalog_api
+    search = client.get(
+        "/api/v1/songs",
+        params={"q": "Mercy In The Dirt"},
+    )
+    assert search.status_code == 200
+    song = search.json()["items"][0]
+    assert song == {
+        "id": "58699e55-0a32-53ce-b6b2-8e8962a04eb2",
+        "title": "Mercy In The Dirt",
+        "artist": "yaneisy",
+        "album": None,
+        "durationMs": 160000,
+        "genres": ["Electronic"],
+        "releaseDate": "2026-11-27",
+        "sources": [
+            {
+                "providerName": "Audius",
+                "providerTrackId": "yNxE28E",
+                "referenceUrl": "https://audius.co/5d7a25d8/mercy-in-the-dirt",
+                "retrievedOn": "2026-12-03",
+            }
+        ],
+    }
+
+    detail = client.get(f"/api/v1/songs/{song['id']}")
+    assert detail.status_code == 200
+    assert detail.json() == song
+    assert client.get("/api/v1/songs/yNxE28E").status_code == 422
 
 
 def test_missing_or_retired_provider_mapping_does_not_break_song_metadata(
@@ -231,12 +272,15 @@ def test_demo_catalog_seed_is_small_idempotent_and_non_destructive(
     engine = empty_catalog_db
     with Session(engine, autoflush=False, autocommit=False) as db:
         first = seed_demo_catalog(db)
-        assert len(first.created_ids) == len(DEMO_CATALOG_TRACK_IDS)
+        assert len(first.created_ids) == len(DEMO_CATALOG_TRACK_IDS) + 3
         assert first.skipped_ids == ()
         assert set(first.created_ids) == {
             UUID("e9466fa3-3e0a-5f93-8d4a-1ff70a27904d"),
             UUID("178d6686-3f93-5b74-8bab-a02641ce11e1"),
             UUID("ffcc2828-adba-5db4-803e-42b3b75a8e47"),
+            UUID("58699e55-0a32-53ce-b6b2-8e8962a04eb2"),
+            UUID("c1174071-5e0d-537d-9fa7-7b807d7be845"),
+            UUID("2daa1b8c-07dd-5038-8c57-57e2240a565b"),
         }
 
         modified = db.get(Song, first.created_ids[0])
