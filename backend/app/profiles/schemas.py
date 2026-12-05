@@ -150,3 +150,8 @@ class FriendListItem(ProfileModel):
 class FriendListResponse(ProfileModel):
     items: list[FriendListItem]
     next_cursor: UUID | None
+
+
+class ProfileSearchResponse(ProfileModel):
+    items: list[ProfileResponse]
+    next_cursor: UUID | None

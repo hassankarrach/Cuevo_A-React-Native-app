@@ -209,54 +209,21 @@ Current UI limits: email input 254 characters, password input 128 characters, pa
 
 Proposed responses should include challenge ID/purpose, masked destination, `expiresAt`, `resendAvailableAt`; account state should include `id`, `emailVerified`, `profileCompleted`, linked providers and sanitized profile. Never expose password hashes or reset/verification secrets in normal responses. Refresh-session contract must specify rotation, expiry, replay/reuse behavior, revocation and handling of parallel refresh attempts. Client secure credential storage is a later frontend responsibility.
 
-The profile/friendship contract is recorded in
-[`backend/docs/profile-and-friendship.md`](backend/docs/profile-and-friendship.md).
-User-approved rules: usernames are trimmed, ASCII letters/digits/underscore,
-3–30 characters, lowercase-normalized, globally unique and changeable without
-a cooldown; display name is 1–40 characters, bio 500, location 100 and
-preferred genres are at most 20 unique values of up to 50 characters each.
-New profiles default to `private`. Display name, username and privacy are
-visible to all; bio, location and genres follow `public | friends | private`.
-The Verified badge is reserved for a distinct account status and is not
-inferred from email verification.
+The profile/friendship contract is recorded in [`backend/docs/profile-and-friendship.md`](backend/docs/profile-and-friendship.md). User-approved rules: usernames are trimmed, ASCII letters/digits/underscore, 3–30 characters, lowercase-normalized, globally unique and changeable without a cooldown; display name is 1–40 characters, bio 500, location 100 and preferred genres are at most 20 unique values of up to 50 characters each. New profiles default to `private`. Display name, username and privacy are visible to all; bio, location and genres follow `public | friends | private`. The Verified badge is reserved for a distinct account status and is not inferred from email verification.
 
-Friend requests allow one pending relation per unordered pair. Duplicate
-same-direction requests conflict; crossed requests auto-accept; only the
-recipient accepts/declines and only the sender cancels. Either friend may
-unfriend, which immediately removes `friends`-level access; a new request is
-required to reconnect. Profile completion remains separate from verified
-email. Avatar operations are deferred until object storage, durable URL and
-access policies are approved; no local `file://` avatar URL is valid.
+Friend requests allow one pending relation per unordered pair. Duplicate same-direction requests conflict; crossed requests auto-accept; only the recipient accepts/declines and only the sender cancels. Either friend may unfriend, which immediately removes `friends`-level access; a new request is required to reconnect. Profile completion remains separate from verified email. Avatar operations are deferred until object storage, durable URL and access policies are approved; no local `file://` avatar URL is valid.
 
 ## 8. Playlists and collaborative editing
 
-The F07 backend implementation follows the approved decisions recorded in
-`implementation-plan.md` D-05/D-07:
+The F07 backend implementation follows the approved decisions recorded in `implementation-plan.md` D-05/D-07:
 
-- New playlists are public and everyone-editable by default. The mobile create
-  screen's current private default is a known integration mismatch; correct
-  the client later rather than changing the server default.
-- Owner-only editing is a supported extra policy. Invited-only editing is
-  owner-selected and requires an active `playlist_invited_edit` license. Private
-  playlist visibility begins only after an invitation is accepted.
-- Duplicate occurrences are rejected. Names are trimmed to 1–100 characters;
-  descriptions are trimmed to 0–1000 characters. Playlists are hard-deleted;
-  entries/invitations cascade and a deletion receipt supports safe retries.
-- The backend implements authorized CRUD/search, invitation send/respond/
-  revoke, stable entry IDs and authorship, atomic add/remove/reorder, revisioned
-  snapshots, idempotency, privacy-safe list filtering, F06 notifications and
-  post-commit WebSocket invalidations. Stale revisions return 409; clients
-  fetch an authorized snapshot to recover. Full-playlist last-write-wins
-  replacement is not supported.
-- Event delivery is ordered per playlist within one API process. WebSocket
-  subscribers authenticate with the bearer header and are reauthorized after
-  each event; private-access revocation closes the subscription. Revision gaps
-  require an authorized snapshot fetch. Multi-process deployments still need a
-  shared event broker before claiming cross-process fan-out.
+- New playlists are public and everyone-editable by default. The mobile create screen's current private default is a known integration mismatch; correct the client later rather than changing the server default.
+- Owner-only editing is a supported extra policy. Invited-only editing is owner-selected and requires an active `playlist_invited_edit` license. Private playlist visibility begins only after an invitation is accepted.
+- Duplicate occurrences are rejected. Names are trimmed to 1–100 characters; descriptions are trimmed to 0–1000 characters. Playlists are hard-deleted; entries/invitations cascade and a deletion receipt supports safe retries.
+- The backend implements authorized CRUD/search, invitation send/respond/ revoke, stable entry IDs and authorship, atomic add/remove/reorder, revisioned snapshots, idempotency, privacy-safe list filtering, F06 notifications and post-commit WebSocket invalidations. Stale revisions return 409; clients fetch an authorized snapshot to recover. Full-playlist last-write-wins replacement is not supported.
+- Event delivery is ordered per playlist within one API process. WebSocket subscribers authenticate with the bearer header and are reauthorized after each event; private-access revocation closes the subscription. Revision gaps require an authorized snapshot fetch. Multi-process deployments still need a shared event broker before claiming cross-process fan-out.
 
-See the complete route/error/event contract in
-[`playlists.md`](playlists.md). The API does not expose private mobile mock
-fixtures or viewer-specific permissions in shared events.
+See the complete route/error/event contract in [`playlists.md`](playlists.md). The API does not expose private mobile mock fixtures or viewer-specific permissions in shared events.
 
 Proposed transport:
 
@@ -280,27 +247,11 @@ An adapter can derive ordered UI `songIds` from entries. Metadata editor current
 
 ## 9. Rooms, access, queue voting and playback
 
-The [room lifecycle/access contract](rooms.md) is implemented. Its fields are
-name, description, host, visibility, lifecycle, participants/count, viewer
-role/capabilities, join/leave, invitations and join codes. Genre and playback
-summary are not part of the current room API. Location/time voting remains
-unavailable.
+The [room lifecycle/access contract](rooms.md) is implemented. Its fields are name, description, host, visibility, lifecycle, participants/count, viewer role/capabilities, join/leave, invitations and join codes. Genre and playback summary are not part of the current room API. Location/time voting remains unavailable.
 
-Approved room behavior: public active rooms are discoverable and readable and
-votable by any authenticated account without Join; Join is optional and only
-adds a participant. Private room read access is limited to accepted invitees
-and the host. An accepted invite grants read access but not roster membership.
-The host alone invites/revokes, and only the host ends a room; ended is
-terminal. Public participant summaries are visible to public viewers, while
-private summaries require room access. Visibility and vote eligibility are
-separate; public/everyone is the default.
+Approved room behavior: public active rooms are discoverable and readable and votable by any authenticated account without Join; Join is optional and only adds a participant. Private room read access is limited to accepted invitees and the host. An accepted invite grants read access but not roster membership. The host alone invites/revokes, and only the host ends a room; ended is terminal. Public participant summaries are visible to public viewers, while private summaries require room access. Visibility and vote eligibility are separate; public/everyone is the default.
 
-The room policy model represents `everyone | invitees`; selecting invitees
-requires a room-policy license, which is not yet implemented. The policy is
-therefore not selectable through the current API. Location/time rules,
-latitude/longitude, radius, time window, timezone, evidence age/accuracy,
-denied-permission behavior, and licensing remain unresolved under D-06. Do not
-use profile city text or BLE proximity as trusted GPS evidence.
+The room policy model represents `everyone | invitees`; selecting invitees requires a room-policy license, which is not yet implemented. The policy is therefore not selectable through the current API. Location/time rules, latitude/longitude, radius, time window, timezone, evidence age/accuracy, denied-permission behavior, and licensing remain unresolved under D-06. Do not use profile city text or BLE proximity as trusted GPS evidence.
 
 Queue behavior visible today:
 
@@ -332,15 +283,7 @@ Server validates host-only playback commands, applies an expected playback revis
 
 Open playback decisions: music provider/SDK, catalog-to-playable-ID mapping, provider account/subscription restrictions, host background/disconnect behavior, host transfer, recovery from playback failures, stale completion events and room end/restart semantics. Prototype provider playback on a real phone before claiming the feature works. Do not add synchronized participant audio.
 
-The six-character code contract is resolved in [rooms.md](rooms.md):
-`23456789ABCDEFGHJKLMNPQRSTUVWXYZ`, cryptographically random, HMAC-digested
-at rest, 24-hour expiry, host rotation/revocation, and five failed attempts per
-account and IP per 15 minutes. A code is not an invitation credential. Accepted
-private invitees can read without a code; code redemption is an explicit extra
-check for joining, and a non-invitee receives the same generic 404 as an
-invalid/expired/revoked code. Repeated redemption while active is idempotent.
-Unauthorized search, counts, activity and websocket subscriptions must not
-leak private-room details.
+The six-character code contract is resolved in [rooms.md](rooms.md): `23456789ABCDEFGHJKLMNPQRSTUVWXYZ`, cryptographically random, HMAC-digested at rest, 24-hour expiry, host rotation/revocation, and five failed attempts per account and IP per 15 minutes. A code is not an invitation credential. Accepted private invitees can read without a code; code redemption is an explicit extra check for joining, and a non-invitee receives the same generic 404 as an invalid/expired/revoked code. Repeated redemption while active is idempotent. Unauthorized search, counts, activity and websocket subscriptions must not leak private-room details.
 
 ## 10. Endpoint capability checklist
 
@@ -388,23 +331,9 @@ Proposed envelope:
 }
 ```
 
-F07 freezes playlist event types (`playlist.created`, `playlist.updated`,
-`playlist.invitation.updated`, `playlist.deleted`) and the invalidation-only
-payload in [`playlists.md`](playlists.md). Connections use an Authorization
-bearer header, subscriptions are checked before connect and on every event,
-and permission revocation closes the subscription. Playlist events are
-committed before broadcast and ordered by per-playlist revision within one API
-process. The current process-local broadcaster does not replay a cursor; a
-revision gap sends `playlist.resync_required`, after which the client fetches
-the latest authorized snapshot. Slow queues are bounded and clients are
-disconnected on overflow.
+F07 freezes playlist event types (`playlist.created`, `playlist.updated`, `playlist.invitation.updated`, `playlist.deleted`) and the invalidation-only payload in [`playlists.md`](playlists.md). Connections use an Authorization bearer header, subscriptions are checked before connect and on every event, and permission revocation closes the subscription. Playlist events are committed before broadcast and ordered by per-playlist revision within one API process. The current process-local broadcaster does not replay a cursor; a revision gap sends `playlist.resync_required`, after which the client fetches the latest authorized snapshot. Slow queues are bounded and clients are disconnected on overflow.
 
-Queue/vote changes, playback transitions, room end, native notifications and
-other entitlement events still need their own reviewed event names and
-payloads. Viewer-specific fields such as `myVote` and capabilities must never
-be broadcast as shared state. Multi-process deployments require a shared event
-broker before claiming cross-process playlist fan-out. Browser origin/session
-and cookie behavior remain outside this native bearer contract.
+Queue/vote changes, playback transitions, room end, native notifications and other entitlement events still need their own reviewed event names and payloads. Viewer-specific fields such as `myVote` and capabilities must never be broadcast as shared state. Multi-process deployments require a shared event broker before claiming cross-process playlist fan-out. Browser origin/session and cookie behavior remain outside this native bearer contract.
 
 ## 12. Bonuses: backend readiness without overstating completion
 

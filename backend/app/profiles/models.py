@@ -62,8 +62,8 @@ class Profile(Base):
     privacy: Mapped[str] = mapped_column(
         String(16),
         nullable=False,
-        default="private",
-        server_default=text("'private'"),
+        default="public",
+        server_default=text("'public'"),
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

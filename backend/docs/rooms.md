@@ -1,60 +1,19 @@
 # Room lifecycle and access contract
 
-The authenticated `/api/v1/rooms` API implements the room/event lifecycle for
-Music Track Vote. Queue suggestions and voting are implemented separately in
-the [voting contract](./voting.md); host playback remains F10. Visibility
-(`public`/`private`) and vote eligibility (`everyone`/`invitees`) are distinct
-server fields; public/everyone is the default. `invitees` voting is represented
-but cannot currently be selected because no room-policy license entitlement
-has been implemented. Location/time eligibility remains deferred under D-06.
-Profile city text and BLE proximity are not GPS evidence.
+The authenticated `/api/v1/rooms` API implements the room/event lifecycle for Music Track Vote. Queue suggestions and voting are implemented separately in the [voting contract](./voting.md); host playback remains F10. Visibility (`public`/`private`) and vote eligibility (`everyone`/`invitees`) are distinct server fields; public/everyone is the default. `invitees` voting is represented but cannot currently be selected because no room-policy license entitlement has been implemented. Location/time eligibility remains deferred under D-06. Profile city text and BLE proximity are not GPS evidence.
 
-All routes require an F02 bearer access token. IDs are opaque UUIDs. A host is
-derived from the authenticated account and cannot be supplied in a request.
-Room state and membership changes are stored transactionally. Private rooms
-that a viewer cannot access use the same `404 NOT_FOUND` behavior as a missing
-room; they do not appear in that viewer's search, participant lists or counts.
+All routes require an F02 bearer access token. IDs are opaque UUIDs. A host is derived from the authenticated account and cannot be supplied in a request. Room state and membership changes are stored transactionally. Private rooms that a viewer cannot access use the same `404 NOT_FOUND` behavior as a missing room; they do not appear in that viewer's search, participant lists or counts.
 
 ## Agreed behavior
 
-- Public active rooms are discoverable and searchable by name. Any authenticated
-  account may read and vote in a public/everyone room without joining. Join is
-  optional and adds the account to the participant roster.
-- Private rooms are accessible only to the host and accounts with an accepted
-  invitation. An accepted invite grants read access, but does not add a
-  participant until the invitee joins. Only the host can send/revoke an
-  invitation; any existing account may be invited. Invitees accept or decline.
-- A public visitor has the `visitor` role and is not included in participant
-  counts. Counts include accepted participants (the host is one). Public room
-  participant summaries include opaque account ID, role and join time. Private
-  participants and counts are returned only to an authorized viewer.
-- The host is an implicit participant and cannot leave; only the host can end
-  the room. Ended is terminal. Ended rooms leave discovery, reject writes and
-  remain readable to the host and existing participants/invitees.
-- Hosts may assign one opaque UUID discovery identifier to an active room,
-  rotate it, or revoke it. Rotation/revocation invalidate the previous value;
-  room end revokes the active mapping in the same transaction. The identifier
-  is an application UUID, not a Bluetooth address, personal information, or
-  account token.
-- Authenticated discovery lookup is rate-limited to 30 requests per account
-  and 120 per client IP per fixed minute. It returns only the room ID, name,
-  description, visibility, and active status after the normal room access
-  check. Unknown, revoked, ended, and inaccessible identifiers all return
-  `404 NOT_FOUND`. Discovery never joins a room, creates an invitation, or
-  grants voting permission.
-- A private room's accepted invitation alone grants read access. The six-symbol
-  join code is an additional check only for explicit code redemption; it never
-  grants private access to a non-invitee. Public visitors may redeem a code to
-  join, though they can also use the public Join endpoint without a code.
-- Codes use the alphabet `23456789ABCDEFGHJKLMNPQRSTUVWXYZ`, are six
-  cryptographically random characters, are stored only as an HMAC digest using
-  the configured auth secret, expire after 24 hours, and are returned only
-  when issued or rotated by the host. Rotation replaces the previous code;
-  host revocation disables it immediately. Repeated redemption while active is
-  safe and does not create duplicate membership. Invalid, expired, revoked and
-  private non-invitee redemption responses are indistinguishable `404`s.
-  Failures are throttled at five per account and IP per fixed 15-minute window;
-  further failures return `429 RATE_LIMITED`.
+- Public active rooms are discoverable and searchable by name. Any authenticated account may read and vote in a public/everyone room without joining. Join is optional and adds the account to the participant roster.
+- Private rooms are accessible only to the host and accounts with an accepted invitation. An accepted invite grants read access, but does not add a participant until the invitee joins. Only the host can send/revoke an invitation; any existing account may be invited. Invitees accept or decline.
+- A public visitor has the `visitor` role and is not included in participant counts. Counts include accepted participants (the host is one). Public room participant summaries include opaque account ID, role and join time. Private participants and counts are returned only to an authorized viewer.
+- The host is an implicit participant and cannot leave; only the host can end the room. Ended is terminal. Ended rooms leave discovery, reject writes and remain readable to the host and existing participants/invitees.
+- Hosts may assign one opaque UUID discovery identifier to an active room, rotate it, or revoke it. Rotation/revocation invalidate the previous value; room end revokes the active mapping in the same transaction. The identifier is an application UUID, not a Bluetooth address, personal information, or account token.
+- Authenticated discovery lookup is rate-limited to 30 requests per account and 120 per client IP per fixed minute. It returns only the room ID, name, description, visibility, and active status after the normal room access check. Unknown, revoked, ended, and inaccessible identifiers all return `404 NOT_FOUND`. Discovery never joins a room, creates an invitation, or grants voting permission.
+- A private room's accepted invitation alone grants read access. The six-symbol join code is an additional check only for explicit code redemption; it never grants private access to a non-invitee. Public visitors may redeem a code to join, though they can also use the public Join endpoint without a code.
+- Codes use the alphabet `23456789ABCDEFGHJKLMNPQRSTUVWXYZ`, are six cryptographically random characters, are stored only as an HMAC digest using the configured auth secret, expire after 24 hours, and are returned only when issued or rotated by the host. Rotation replaces the previous code; host revocation disables it immediately. Repeated redemption while active is safe and does not create duplicate membership. Invalid, expired, revoked and private non-invitee redemption responses are indistinguishable `404`s. Failures are throttled at five per account and IP per fixed 15-minute window; further failures return `429 RATE_LIMITED`.
 
 ## Routes
 
@@ -81,10 +40,7 @@ room; they do not appear in that viewer's search, participant lists or counts.
 | `GET /api/v1/rooms/discovery/{identifier}` | Authenticated, rate-limited lookup; returns only authorized active-room metadata |
 | `WS /api/v1/rooms/{roomId}/events?afterRevision=...` | Authorized room invalidations; reconnect with a snapshot on a revision gap |
 
-`limit` is 1–50, defaults to 20. Cursors are bound to the normalized search
-query; malformed or mismatched cursors return `422 INVALID_CURSOR`. Search
-includes active public rooms plus private rooms for their host/accepted
-invitees. Private resources are filtered before pagination.
+`limit` is 1–50, defaults to 20. Cursors are bound to the normalized search query; malformed or mismatched cursors return `422 INVALID_CURSOR`. Search includes active public rooms plus private rooms for their host/accepted invitees. Private resources are filtered before pagination.
 
 Creation example (the creator becomes host; no host ID is accepted):
 
@@ -100,20 +56,9 @@ Content-Type: application/json
 }
 ```
 
-The response includes an opaque server-generated `id`, `revision`, host ID,
-visibility, vote eligibility, participant count, `viewerRole`, and
-viewer-specific `permissions`. A visitor has `canRead`, `canVote`, and
-`canJoin` on an active public/everyone room, but is not a participant until
-joining. `canLeave` is only true for a non-host participant; `canManage` and
-`canInvite` are host-only. A create `operationId` is idempotent for the same
-host and request fingerprint; using it for different input returns
-`409 IDEMPOTENCY_CONFLICT`.
+The response includes an opaque server-generated `id`, `revision`, host ID, visibility, vote eligibility, participant count, `viewerRole`, and viewer-specific `permissions`. A visitor has `canRead`, `canVote`, and `canJoin` on an active public/everyone room, but is not a participant until joining. `canLeave` is only true for a non-host participant; `canManage` and `canInvite` are host-only. A create `operationId` is idempotent for the same host and request fingerprint; using it for different input returns `409 IDEMPOTENCY_CONFLICT`.
 
-Join and leave requests include `expectedRevision` and a fresh `operationId`.
-Stale mutations return `409 REVISION_CONFLICT`. Updating a room to private
-removes existing public-only memberships while retaining the host and
-accepted-invitee memberships. Invitee revocation removes private-room access
-immediately, including any membership.
+Join and leave requests include `expectedRevision` and a fresh `operationId`. Stale mutations return `409 REVISION_CONFLICT`. Updating a room to private removes existing public-only memberships while retaining the host and accepted-invitee memberships. Invitee revocation removes private-room access immediately, including any membership.
 
 The exact code request is:
 
@@ -125,40 +70,15 @@ Content-Type: application/json
 { "code": "7KQ3WX" }
 ```
 
-The code is a temporary join aid, not a private-room discovery or read
-credential. A private non-invitee cannot use a valid code to learn the room ID,
-name, count or activity. The response is the standard room DTO only after the
-access check succeeds. Never log the submitted code.
+The code is a temporary join aid, not a private-room discovery or read credential. A private non-invitee cannot use a valid code to learn the room ID, name, count or activity. The response is the standard room DTO only after the access check succeeds. Never log the submitted code.
 
 ## Nearby-room discovery
 
-The host receives an opaque UUID from assignment/rotation to configure the
-client-owned physical BLE broadcaster. The UUID is generated using Python's
-cryptographically secure UUIDv4 implementation and persisted with a unique
-constraint; one mapping row is retained per room. Repeated assignment returns
-the current active identifier, while rotation creates a new UUID and makes the
-old UUID unresolvable. Revocation retains the row as revoked; a later assignment
-generates a new identifier. The host can retrieve the current value again by
-repeating assignment. An active identifier does not expire automatically; it
-remains active until rotation, revocation or room end. Do not expose it in room
-snapshots or public room lists.
+The host receives an opaque UUID from assignment/rotation to configure the client-owned physical BLE broadcaster. The UUID is generated using Python's cryptographically secure UUIDv4 implementation and persisted with a unique constraint; one mapping row is retained per room. Repeated assignment returns the current active identifier, while rotation creates a new UUID and makes the old UUID unresolvable. Revocation retains the row as revoked; a later assignment generates a new identifier. The host can retrieve the current value again by repeating assignment. An active identifier does not expire automatically; it remains active until rotation, revocation or room end. Do not expose it in room snapshots or public room lists.
 
-Lookup requires a valid bearer session and passes through ordinary room
-visibility rules. Public active rooms can be looked up by any authenticated
-account. Private rooms require the host or an accepted invitee (including an
-authorized participant); pending invitees and other accounts receive the same
-not-found error as unknown identifiers. The endpoint does not include roster,
-participant counts, permissions, join codes, invitations, queue or playback
-state. Account/IP limits are enforced using the existing database-backed
-rate-limit buckets. No radio heartbeat or availability claim is stored.
+Lookup requires a valid bearer session and passes through ordinary room visibility rules. Public active rooms can be looked up by any authenticated account. Private rooms require the host or an accepted invitee (including an authorized participant); pending invitees and other accounts receive the same not-found error as unknown identifiers. The endpoint does not include roster, participant counts, permissions, join codes, invitations, queue or playback state. Account/IP limits are enforced using the existing database-backed rate-limit buckets. No radio heartbeat or availability claim is stored.
 
-BLE advertisements are copyable and reception or signal strength does not
-prove physical presence. Discovery does not join rooms, invite accounts or
-authorize location-restricted voting. Frontend owns broadcaster tooling,
-scanning and device permissions. Backend integration tests are not hardware
-acceptance: the bonus remains unverified until the team demonstrates an actual
-broadcast, detection on a real phone, authenticated lookup and correct room
-result.
+BLE advertisements are copyable and reception or signal strength does not prove physical presence. Discovery does not join rooms, invite accounts or authorize location-restricted voting. Frontend owns broadcaster tooling, scanning and device permissions. Backend integration tests are not hardware acceptance: the bonus remains unverified until the team demonstrates an actual broadcast, detection on a real phone, authenticated lookup and correct room result.
 
 Assignment and rotation return:
 
@@ -183,55 +103,20 @@ Lookup returns only:
 }
 ```
 
-Assignment is `200 OK` and returns the current identifier on a repeated
-request; rotation is `200 OK` and revocation is `204 No Content`. An
-unauthorized host-management request uses `403 FORBIDDEN` for a readable room
-and `404 NOT_FOUND` when the caller cannot access the room. Lookup is
-`404 NOT_FOUND` for unknown, revoked, ended or inaccessible IDs and
-`429 RATE_LIMITED` when an account or IP window is exceeded (`Retry-After`
-is included). No discovery identifier is included in room list/detail DTOs.
+Assignment is `200 OK` and returns the current identifier on a repeated request; rotation is `200 OK` and revocation is `204 No Content`. An unauthorized host-management request uses `403 FORBIDDEN` for a readable room and `404 NOT_FOUND` when the caller cannot access the room. Lookup is `404 NOT_FOUND` for unknown, revoked, ended or inaccessible IDs and `429 RATE_LIMITED` when an account or IP window is exceeded (`Retry-After` is included). No discovery identifier is included in room list/detail DTOs.
 
 ## Invitations, notifications and realtime
 
-Invitation create/revoke uses the existing F06 notification producer within
-the room transaction; notification destinations are opaque `room` references
-and do not grant access. Every destination is authorized again by the room
-API. Invitation records are recipient-scoped for response, while only the host
-may revoke them.
+Invitation create/revoke uses the existing F06 notification producer within the room transaction; notification destinations are opaque `room` references and do not grant access. Every destination is authorized again by the room API. Invitation records are recipient-scoped for response, while only the host may revoke them.
 
-Room changes are stored as revisioned `room_events`. WebSocket delivery begins
-only after commit and emits no private invitation payload or viewer-specific
-capabilities. Subscriptions re-check the account session and current room
-authorization on event delivery and heartbeat. A room access revocation closes
-that subscriber; ending a room publishes to remaining authorized subscribers
-and closes subscriptions. WebSocket fan-out is process-local, as with
-playlists; a multi-worker deployment needs a shared broker before claiming
-cross-process delivery.
+Room changes are stored as revisioned `room_events`. WebSocket delivery begins only after commit and emits no private invitation payload or viewer-specific capabilities. Subscriptions re-check the account session and current room authorization on event delivery and heartbeat. A room access revocation closes that subscriber; ending a room publishes to remaining authorized subscribers and closes subscriptions. WebSocket fan-out is process-local, as with playlists; a multi-worker deployment needs a shared broker before claiming cross-process delivery.
 
-WebSocket connections use the shared browser/native authentication contract in
-the [auth lifecycle guide](./auth-lifecycle.md): native clients send the bearer
-access token in `Authorization`; allowlisted browser clients send the same
-token in the first text frame after opening, before any room data is sent.
-Browser `Origin` must match `WEBSOCKET_ALLOWED_ORIGINS`; tokens are never put
-in the URL. Reconnect with the last observed `afterRevision`; when the server
-reports `room.resync_required`, fetch the current authorized room snapshot
-before resuming. Authorization and session revocation apply equally to both
-transports.
+WebSocket connections use the shared browser/native authentication contract in the [auth lifecycle guide](./auth-lifecycle.md): native clients send the bearer access token in `Authorization`; allowlisted browser clients send the same token in the first text frame after opening, before any room data is sent. Browser `Origin` must match `WEBSOCKET_ALLOWED_ORIGINS`; tokens are never put in the URL. Reconnect with the last observed `afterRevision`; when the server reports `room.resync_required`, fetch the current authorized room snapshot before resuming. Authorization and session revocation apply equally to both transports.
 
 ## Development fixture
 
-Run the existing guarded `python -m app.dev_seed` command from `backend/`.
-It creates one public room hosted by Alex Demo and one private room hosted by
-Jamie Demo with Alex as an accepted invitee. Stable IDs and seed markers make
-each sample create-if-absent: reruns skip existing resources, preserving edits,
-and do not delete unrelated data. Seeding runs only against a local loopback
-`cuevo_dev` database in development, never at startup, in production, or in a
-migration. See [development demo data](./development-demo.md).
+Run the existing guarded `python -m app.dev_seed` command from `backend/`. It creates one public room hosted by Alex Demo and one private room hosted by Jamie Demo with Alex as an accepted invitee. Stable IDs and seed markers make each sample create-if-absent: reruns skip existing resources, preserving edits, and do not delete unrelated data. Seeding runs only against a local loopback `cuevo_dev` database in development, never at startup, in production, or in a migration. See [development demo data](./development-demo.md).
 
 ## Not included
 
-Host-authoritative playback state and controls are specified in
-[playback.md](./playback.md). Room ending commits playback `ended` state in the
-same room revision/event; room end remains terminal. Provider audio playback,
-mobile API wiring, BLE broadcast/scanning, location/time eligibility, trusted
-GPS evidence, and OS push delivery are not implemented.
+Host-authoritative playback state and controls are specified in [playback.md](./playback.md). Room ending commits playback `ended` state in the same room revision/event; room end remains terminal. Provider audio playback, mobile API wiring, BLE broadcast/scanning, location/time eligibility, trusted GPS evidence, and OS push delivery are not implemented.

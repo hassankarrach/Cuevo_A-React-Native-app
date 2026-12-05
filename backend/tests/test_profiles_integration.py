@@ -106,7 +106,7 @@ def test_profile_private_fields_follow_visibility_for_owner_friend_and_stranger(
         },
     )
     assert created.status_code == 200, created.text
-    assert created.json()["privacy"] == "private"
+    assert created.json()["privacy"] == "public"
     assert created.json()["bio"] == "private bio"
     assert client.put(
         "/api/v1/me/music-preferences",
@@ -626,7 +626,7 @@ def test_avatar_routes_require_authentication_and_openapi_declares_upload(
     }
 
 
-def test_profile_routes_are_authenticated_and_openapi_has_no_profile_search_or_counts(
+def test_profile_routes_are_authenticated_and_openapi_documents_profile_search(
     profile_api,
 ) -> None:
     client, delivery = profile_api
@@ -646,10 +646,21 @@ def test_profile_routes_are_authenticated_and_openapi_has_no_profile_search_or_c
     schema = client.get("/openapi.json").json()
     assert "/api/v1/me/profile" in schema["paths"]
     assert "/api/v1/profiles/{account_id}" in schema["paths"]
+    assert "/api/v1/profiles" in schema["paths"]
+    search_operation = schema["paths"]["/api/v1/profiles"]["get"]
+    assert search_operation["security"] == [{"BearerAuth": []}]
+    search_parameters = {
+        parameter["name"]: parameter for parameter in search_operation["parameters"]
+    }
+    assert search_parameters["q"]["required"] is True
+    assert search_parameters["q"]["schema"]["minLength"] == 2
+    assert search_parameters["q"]["schema"]["maxLength"] == 100
+    assert search_parameters["limit"]["schema"]["minimum"] == 1
+    assert search_parameters["limit"]["schema"]["maximum"] == 50
     assert "/api/v1/me/avatar" in schema["paths"]
     assert "/api/v1/friend-requests/{request_id}/accept" in schema["paths"]
     assert "/api/v1/friends" in schema["paths"]
-    assert "/api/v1/profiles" not in schema["paths"]
+    assert "/api/v1/profiles" in schema["paths"]
     assert "avatarUrl" in schema["components"]["schemas"]["ProfileResponse"]["properties"]
     username_schema = next(
         option
@@ -665,3 +676,138 @@ def test_profile_routes_are_authenticated_and_openapi_has_no_profile_search_or_c
     assert genre_schema["maxItems"] == 20
     assert genre_schema["items"]["minLength"] == 1
     assert genre_schema["items"]["maxLength"] == 50
+
+
+def test_profile_search_is_authenticated_bounded_and_privacy_filtered(profile_api) -> None:
+    client, delivery = profile_api
+    public_id, public_headers = _create_user(
+        client, delivery, "search-public@example.com"
+    )
+    friends_id, friends_headers = _create_user(
+        client, delivery, "search-friends@example.com"
+    )
+    private_id, private_headers = _create_user(
+        client, delivery, "search-private@example.com"
+    )
+    _friend_id, friend_headers = _create_user(
+        client, delivery, "search-friend@example.com"
+    )
+    stranger_id, stranger_headers = _create_user(
+        client, delivery, "search-stranger@example.com"
+    )
+
+    for headers, username, privacy in (
+        (public_headers, "loud_public", "public"),
+        (friends_headers, "loud_friends", "friends"),
+        (private_headers, "loud_private", "private"),
+    ):
+        created = client.patch(
+            "/api/v1/me/profile",
+            headers=headers,
+            json={
+                "displayName": "Loud Musician",
+                "username": username,
+                "bio": f"bio for {username}",
+            },
+        )
+        assert created.status_code == 200
+        assert created.json()["privacy"] == "public"
+        changed = client.patch(
+            "/api/v1/me/privacy",
+            headers=headers,
+            json={"privacy": privacy},
+        )
+        assert changed.status_code == 200
+
+    request = client.post(
+        "/api/v1/friend-requests",
+        headers=friend_headers,
+        json={"targetAccountId": friends_id},
+    )
+    assert request.status_code == 201
+    accepted = client.post(
+        f"/api/v1/friend-requests/{request.json()['id']}/accept",
+        headers=friends_headers,
+    )
+    assert accepted.status_code == 200
+
+    display_name_page = client.get(
+        "/api/v1/profiles",
+        headers=stranger_headers,
+        params={"q": "LOUD MUSICIAN", "limit": 1},
+    )
+    assert display_name_page.status_code == 200, display_name_page.text
+    first_page = display_name_page.json()
+    assert len(first_page["items"]) == 1
+    assert first_page["items"][0]["displayName"] == "Loud Musician"
+    assert first_page["nextCursor"] is not None
+    assert "totalCount" not in first_page
+    assert "count" not in first_page
+
+    second_page = client.get(
+        "/api/v1/profiles",
+        headers=stranger_headers,
+        params={
+            "q": "loud musician",
+            "limit": 1,
+            "cursor": first_page["nextCursor"],
+        },
+    )
+    assert second_page.status_code == 200, second_page.text
+    assert second_page.json()["items"][0]["accountId"] != first_page["items"][0][
+        "accountId"
+    ]
+
+    stranger_results = client.get(
+        "/api/v1/profiles",
+        headers=stranger_headers,
+        params={"q": "loud_", "limit": 10},
+    )
+    assert stranger_results.status_code == 200
+    results_by_username = {
+        profile["username"]: profile for profile in stranger_results.json()["items"]
+    }
+    assert set(results_by_username) == {
+        "loud_public",
+        "loud_friends",
+        "loud_private",
+    }
+    for result in results_by_username.values():
+        assert "email" not in result
+        assert "emailVerified" not in result
+    assert "bio" in results_by_username["loud_public"]
+    assert "bio" not in results_by_username["loud_friends"]
+    assert "bio" not in results_by_username["loud_private"]
+    assert "location" not in results_by_username["loud_friends"]
+    assert "preferredGenres" not in results_by_username["loud_friends"]
+
+    friend_results = client.get(
+        "/api/v1/profiles",
+        headers=friend_headers,
+        params={"q": "loud_friends"},
+    )
+    assert friend_results.status_code == 200
+    assert friend_results.json()["items"][0]["accountId"] == friends_id
+    assert friend_results.json()["items"][0]["bio"] == "bio for loud_friends"
+
+    username_results = client.get(
+        "/api/v1/profiles",
+        headers=stranger_headers,
+        params={"q": "LOUD_PUBLIC"},
+    )
+    assert username_results.status_code == 200
+    assert username_results.json()["items"][0]["accountId"] == public_id
+    assert username_results.json()["items"][0]["username"] == "loud_public"
+    assert username_results.json()["items"][0]["permissions"]["canRequestFriendship"]
+    assert client.get("/api/v1/profiles", params={"q": "loud"}).status_code == 401
+    assert client.get(
+        "/api/v1/profiles",
+        headers=stranger_headers,
+        params={"q": "x"},
+    ).status_code == 422
+    assert client.get(
+        "/api/v1/profiles",
+        headers=stranger_headers,
+        params={"q": "   "},
+    ).status_code == 422
+    assert private_id != stranger_id

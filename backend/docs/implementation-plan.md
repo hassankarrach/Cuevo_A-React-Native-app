@@ -25,12 +25,7 @@
 6. [`backend/README.md`](../README.md), [`backend/pyproject.toml`](../pyproject.toml), [`backend/requirements.txt`](../requirements.txt), [`backend/requirements-dev.txt`](../requirements-dev.txt), [`backend/.env.example`](../.env.example), the current app/database/migration modules and `backend/tests/`: current foundation and setup conventions.
 7. [`FRONTEND_TEAMMATE_HANDOFF.md`](./FRONTEND_TEAMMATE_HANDOFF.md) and [`SONG_CATALOG.md`](../data/SONG_CATALOG.md): frontend integration context and the summarized metadata catalog/provenance.
 
-The bonus handoff references `doc/BONUS_FRONTEND_PLAN.md`,
-`doc/PROJECT_PLAN.md`, `doc/FRONTEND_INTEGRATION.md`, `doc/AI_ASSISTANT.md`,
-and `doc/TEAM_RESPONSIBILITIES.md`; those files are absent from this checkout.
-Their contents and the stated AI hold rationale cannot be independently
-reviewed here. The draft's requirements below therefore retain explicit
-approval and hold gates rather than treating every proposal as settled.
+The bonus handoff references `doc/BONUS_FRONTEND_PLAN.md`, `doc/PROJECT_PLAN.md`, `doc/FRONTEND_INTEGRATION.md`, `doc/AI_ASSISTANT.md`, and `doc/TEAM_RESPONSIBILITIES.md`; those files are absent from this checkout. Their contents and the stated AI hold rationale cannot be independently reviewed here. The draft's requirements below therefore retain explicit approval and hold gates rather than treating every proposal as settled.
 
 ### Responsibility boundaries
 
@@ -41,91 +36,23 @@ approval and hold gates rather than treating every proposal as settled.
 
 ### Current implementation update (2026-11-25)
 
-F02 now implements email/password registration, verification, login, opaque
-access and rotating refresh sessions, logout, reset/change-password, and
-resumable account onboarding state. The auth-specific policy decisions
-originally listed under D-10 and D-11 were resolved for this slice and are
-recorded in [`auth-lifecycle.md`](./auth-lifecycle.md); production email
-delivery remains blocked pending an approved adapter. The slice passed 31
-tests on Python 3.13.1 with real PostgreSQL integration and a fresh Alembic
-migration check. Profile/friendship implementation and migration ownership
-have moved to the backend teammate; mobile integration remains a client task.
-See [`profile-and-friendship.md`](./profile-and-friendship.md) for the approved
-profile/friendship and PostgreSQL avatar-storage contracts.
+F02 now implements email/password registration, verification, login, opaque access and rotating refresh sessions, logout, reset/change-password, and resumable account onboarding state. The auth-specific policy decisions originally listed under D-10 and D-11 were resolved for this slice and are recorded in [`auth-lifecycle.md`](./auth-lifecycle.md); production email delivery remains blocked pending an approved adapter. The slice passed 31 tests on Python 3.13.1 with real PostgreSQL integration and a fresh Alembic migration check. Profile/friendship implementation and migration ownership have moved to the backend teammate; mobile integration remains a client task. See [`profile-and-friendship.md`](./profile-and-friendship.md) for the approved profile/friendship and PostgreSQL avatar-storage contracts.
 
 ### Current implementation update (2026-11-27)
 
-F07 now implements the collaborative playlist editor and its
-[`playlists.md`](./playlists.md) HTTP/WebSocket contract. D-05 playlist policy
-decisions and the playlist-specific portion of D-07 are recorded as resolved;
-the separate voting decisions in D-07 remain open for F09. The new
-`0008_playlists` migration was applied to an isolated fresh PostgreSQL
-database at `0008_playlists` (head), and Alembic reported no schema drift.
-Playlist/seed integration tests passed (12 passed); the complete backend suite
-passed on isolated PostgreSQL (141 passed, one existing Starlette deprecation
-warning).
-WebSocket fan-out is process-local; multi-worker deployments need a shared
-event broker before claiming cross-process delivery. The current mobile
-private create default remains a frontend integration fix.
+F07 now implements the collaborative playlist editor and its [`playlists.md`](./playlists.md) HTTP/WebSocket contract. D-05 playlist policy decisions and the playlist-specific portion of D-07 are recorded as resolved; the separate voting decisions in D-07 remain open for F09. The new `0008_playlists` migration was applied to an isolated fresh PostgreSQL database at `0008_playlists` (head), and Alembic reported no schema drift. Playlist/seed integration tests passed (12 passed); the complete backend suite passed on isolated PostgreSQL (141 passed, one existing Starlette deprecation warning). WebSocket fan-out is process-local; multi-worker deployments need a shared event broker before claiming cross-process delivery. The current mobile private create default remains a frontend integration fix.
 
-F08 now implements the room lifecycle/access contract in
-[`rooms.md`](./rooms.md) and adds the `0009_rooms` migration. Approved behavior:
-public visitors can read/vote without joining; Join only changes the participant
-roster. An accepted private invitation grants read access, while code redemption
-requires an accepted invite and never grants private access itself. Codes are
-six cryptographically random characters from the approved 32-symbol alphabet,
-HMAC-digested at rest, expire after 24 hours, rotate/revoke immediately, and
-throttle failures per account and IP. Host is implicit, host-only end is
-terminal, and room visibility is distinct from vote eligibility. Licensed
-invitee-only voting is represented but not enabled absent a room-policy
-entitlement; location/time policy and evidence remain deferred. The existing
-development seed command adds stable create-if-absent public/private demo
-rooms. Room changes publish after commit and active WebSocket access is
-revalidated. Focused/full verification for this implementation is recorded in
-the delivery response; multi-worker fan-out remains process-local.
+F08 now implements the room lifecycle/access contract in [`rooms.md`](./rooms.md) and adds the `0009_rooms` migration. Approved behavior: public visitors can read/vote without joining; Join only changes the participant roster. An accepted private invitation grants read access, while code redemption requires an accepted invite and never grants private access itself. Codes are six cryptographically random characters from the approved 32-symbol alphabet, HMAC-digested at rest, expire after 24 hours, rotate/revoke immediately, and throttle failures per account and IP. Host is implicit, host-only end is terminal, and room visibility is distinct from vote eligibility. Licensed invitee-only voting is represented but not enabled absent a room-policy entitlement; location/time policy and evidence remain deferred. The existing development seed command adds stable create-if-absent public/private demo rooms. Room changes publish after commit and active WebSocket access is revalidated. Focused/full verification for this implementation is recorded in the delivery response; multi-worker fan-out remains process-local.
 
 ### Current implementation update (2026-12-01)
 
-F09 now implements room queue suggestions, removals, set/withdraw votes,
-server-ranked snapshots and committed queue invalidations. The
-[`voting.md`](./voting.md) contract records the user-confirmed `-1/0/1` values,
-net-score ranking with insertion-order ties, current-track exclusion,
-duplicate/re-suggest rules, suggester/host removal, and room-lifetime history
-retention. A new migration adds stable queue-entry occurrences, unique
-per-entry votes, operation idempotency, and a queue sequence. Public/everyone
-and private accepted-invite access follow F08; invitee-only voting remains
-disabled until a separate room-policy entitlement is approved/implemented, and
-location/time eligibility remains unresolved under D-06. F10 now provides a
-provider-neutral host-authoritative state contract with room-locked commands,
-idempotent transitions, committed invalidations and integration coverage.
-Provider/SDK, playable IDs, host-failure and provider-completion decisions, plus
-real-device proof, remain open under D-08. On Python 3.13.1 and isolated
-PostgreSQL 16, the focused queue/playback integration tests passed (11 tests),
-the full backend suite passed (159 tests), and a fresh migration through
-`0011_host_playback_state` plus `alembic check` reported no schema drift.
-Pytest reported one existing Starlette deprecation warning.
+F09 now implements room queue suggestions, removals, set/withdraw votes, server-ranked snapshots and committed queue invalidations. The [`voting.md`](./voting.md) contract records the user-confirmed `-1/0/1` values, net-score ranking with insertion-order ties, current-track exclusion, duplicate/re-suggest rules, suggester/host removal, and room-lifetime history retention. A new migration adds stable queue-entry occurrences, unique per-entry votes, operation idempotency, and a queue sequence. Public/everyone and private accepted-invite access follow F08; invitee-only voting remains disabled until a separate room-policy entitlement is approved/implemented, and location/time eligibility remains unresolved under D-06. F10 now provides a provider-neutral host-authoritative state contract with room-locked commands, idempotent transitions, committed invalidations and integration coverage. Provider/SDK, playable IDs, host-failure and provider-completion decisions, plus real-device proof, remain open under D-08. On Python 3.13.1 and isolated PostgreSQL 16, the focused queue/playback integration tests passed (11 tests), the full backend suite passed (159 tests), and a fresh migration through `0011_host_playback_state` plus `alembic check` reported no schema drift. Pytest reported one existing Starlette deprecation warning.
 
 ### Bonus readiness notes (2026-12-02)
 
-F07–F10 and the development demo fixtures now exist; the current docs describe
-sample playlist/room data, revisioned WebSocket invalidations and
-provider-neutral playback state. This does not by itself clear the bonus gate.
-The draft [`BONUS_BACKEND_HANDOFF.md`](./BONUS_BACKEND_HANDOFF.md) calls out
-private-playlist invitation acceptance/blockers, realtime reconnect/recovery,
-and end-to-end playback/voting as mandatory dependencies to verify before
-bonus acceptance. The backend documents snapshot recovery but WebSocket
-fan-out is process-local and provider audio playback/real-device proof are
-not included. Re-run the relevant acceptance scenarios with the frontend;
-the owner has authorized the B03 backend mapping/lookup slice independently.
-Do not claim bonus acceptance until mandatory functionality and the shared
-real-device demonstration are verified.
+F07–F10 and the development demo fixtures now exist; the current docs describe sample playlist/room data, revisioned WebSocket invalidations and provider-neutral playback state. This does not by itself clear the bonus gate. The draft [`BONUS_BACKEND_HANDOFF.md`](./BONUS_BACKEND_HANDOFF.md) calls out private-playlist invitation acceptance/blockers, realtime reconnect/recovery, and end-to-end playback/voting as mandatory dependencies to verify before bonus acceptance. The backend documents snapshot recovery but WebSocket fan-out is process-local and provider audio playback/real-device proof are not included. Re-run the relevant acceptance scenarios with the frontend; the owner has authorized the B03 backend mapping/lookup slice independently. Do not claim bonus acceptance until mandatory functionality and the shared real-device demonstration are verified.
 
-Subject VI.2 (p.12) describes an iBeacon-like mechanism as an example for
-delivering public-event information nearby; it does not establish that BLE
-signal strength proves presence or that discovery grants room access. The
-approved backend contract therefore treats the UUID only as an opaque lookup
-hint, applies existing room authorization, and leaves broadcast format,
-scanning and device feasibility with the frontend hardware spike.
+Subject VI.2 (p.12) describes an iBeacon-like mechanism as an example for delivering public-event information nearby; it does not establish that BLE signal strength proves presence or that discovery grants room access. The approved backend contract therefore treats the UUID only as an opaque lookup hint, applies existing room authorization, and leaves broadcast format, scanning and device feasibility with the frontend hardware spike.
 
 ## 2. Requirement inventory and traceability
 
