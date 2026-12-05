@@ -1,6 +1,6 @@
 import ModalSurface from '../../components/ModalSurface';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Animated, BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ToastViewport } from '../../components/AppToast';
@@ -20,6 +20,8 @@ type AuthModalProps = {
 
 export default function AuthModal({ visible, title, children, progress, scrollEnabled = true, onClose, onBack = onClose }: AuthModalProps) {
   const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const web = Platform.OS === 'web';
   const [slide] = useState(() => new Animated.Value(1000));
 
   useEffect(() => {
@@ -33,7 +35,7 @@ export default function AuthModal({ visible, title, children, progress, scrollEn
   }, [visible, slide]);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || Platform.OS === 'web') return;
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
       onClose();
       return true;
@@ -44,8 +46,9 @@ export default function AuthModal({ visible, title, children, progress, scrollEn
   if (!visible) return null;
 
   return (
-    <View style={styles.overlay} accessibilityViewIsModal>
+    <View style={[styles.overlay, web && styles.webOverlay]} accessibilityViewIsModal>
       <ToastViewport>
+        <View style={[styles.modalContent, web && styles.webModalContent]}>
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={onClose}
@@ -60,13 +63,13 @@ export default function AuthModal({ visible, title, children, progress, scrollEn
               // Preserve the original sheet size and position.
               marginTop: insets.top + 56 + 12,
             },
+            web && [styles.webSheet, { flexBasis: Math.min(Math.max(height - 32, 0), 560) }],
           ]}
           accessibilityViewIsModal
           onAccessibilityEscape={onClose}
         >
           <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
-          <ModalSurface radius={36} topOnly />
-          <LoginDecoration />
+          {!web && <><ModalSurface radius={36} topOnly /><LoginDecoration /></>}
           <View style={styles.header}>
             <Pressable
               onPress={onBack}
@@ -93,6 +96,7 @@ export default function AuthModal({ visible, title, children, progress, scrollEn
           </KeyboardAvoidingView>
           </View>
         </Animated.View>
+        </View>
       </ToastViewport>
     </View>
   );
@@ -112,6 +116,10 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#ECEDEF',
   },
+  modalContent: { flex: 1 },
+  webOverlay: { backgroundColor: 'rgba(35,27,24,0.32)' },
+  webModalContent: { alignItems: 'center', justifyContent: 'center', padding: 16 },
+  webSheet: { width: '100%', maxWidth: 480, flexGrow: 0, flexShrink: 0, marginTop: 0, borderRadius: 36, overflow: 'hidden' },
   sheet: {
     flex: 1,
     backgroundColor: 'transparent',

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
-import { uuid } from 'expo';
+import { createOperationId } from '../api/operationId';
 import { useAuth } from './AuthContext';
 import { ApiError, getClientMetadata } from '../api/client';
 import { mergeServerRoom, parseServerRoom, type ServerRoom } from '../api/serverRooms';
@@ -29,7 +29,7 @@ function useRoomStore() {
     // Reporting is best effort and must not change the result of a room action.
     void request('/api/v1/actions', { method: 'POST', body: { actionName, ...metadata } }).catch(() => undefined);
   }, [request]);
-  const api = useMemo(() => new RoomApi(request, uuid.v4), [request]);
+  const api = useMemo(() => new RoomApi(request, createOperationId), [request]);
   const store = useCallback((next: Record<string, ServerRoom>) => { if (alive.current) { snapshot.current = next; setRooms(next); } }, []);
   const observe = useCallback((value: unknown) => {
     // Shared callers can offer other resources; only valid room snapshots enter this store.

@@ -1,6 +1,6 @@
 import GoogleAuthButton from '../../components/GoogleAuthButton';
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import PrimaryButton from '../../components/PrimaryButton';
 import { registerAccount, registrationError, type RegistrationChallenge } from '../../api/registration';
@@ -43,13 +43,13 @@ export default function SignUpForm({ onLogin, onContinue, initialEmail = '' }: {
 
       <View style={{ gap: 12 }}>{!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}<PrimaryButton label={submitting ? 'Creating account…' : 'Continue'} disabled={submitting} onPress={continueSignup} /></View>
 
-      <View style={styles.divider}>
+      {Platform.OS !== 'web' && <><View style={styles.divider}>
         <View style={styles.dividerLine} />
         <Text style={styles.dividerLabel}>or</Text>
         <View style={styles.dividerLine} />
       </View>
 
-      <GoogleAuthButton label="Continue with Google" disabled={submitting} onError={setError} onBusy={busy => { pending.current = busy; setSubmitting(busy); }} />
+      <GoogleAuthButton label="Continue with Google" disabled={submitting} onError={setError} onBusy={busy => { pending.current = busy; setSubmitting(busy); }} /></>}
 
 
       <Pressable disabled={submitting} onPress={onLogin} accessibilityRole="button" style={styles.signupButton}>

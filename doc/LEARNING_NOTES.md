@@ -1618,3 +1618,11 @@ The room reads each participant’s profile through the signed-in viewer’s ses
 The server picks the room’s current queue entry. The host resolves that entry’s song UUID to an Audius source and mounts an Expo Video player for the server’s transition ID. Changing the key releases the old native player. Playing, completion and error events submit transition-scoped acknowledgements in order. The app checks a fresh revision before each callback write so votes can change the queue without turning an old callback into an action on a different track.
 
 Home renders its room and playlist sections independently. Playlist snapshots can render before their song metadata finishes loading. The room page likewise renders its authorized details while the queue and playback reads finish.
+
+Room and playlist detail screens subscribe to their resource events while focused and foregrounded. Native sockets use an account-pinned bearer header, and browsers send the credential in the initial auth frame. The event revision signals that the app needs a fresh authorized REST snapshot. Reconnect sends the last snapshot revision so the server can request a resync. Guests fall back to checking playback every 2.5 seconds while the room socket is disconnected. Between reads a React effect estimates the displayed position from the last confirmed snapshot and a monotonic clock. Audio still runs on the host device.
+
+## Responsive browser client
+
+Expo resolves platform-specific files such as `RoomAudiusPlayer.web.tsx` while sharing routes, state, and API clients across platforms. The browser player uses HTML audio and offers a start button if autoplay requires another gesture. The browser also uses an in-app dialog for multi-action confirmations, where the native client uses React Native alerts. LAN previews generate operation IDs with `crypto.getRandomValues`, which works over HTTP.
+
+- Room sync on iOS simulator: REST and WebSocket handshakes can behave differently for the same API address. Use the allowed LAN address for the simulator. While the room socket reconnects, hosts and guests compare the server queue revision with the queue on screen every 2.5 seconds.

@@ -1,4 +1,4 @@
-import { uuid } from 'expo';
+import { createOperationId } from '../api/operationId';
 import { AppState } from 'react-native';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { PlaylistDetails, Playlist } from '../data/mockPlaylists';
@@ -23,7 +23,7 @@ function usePlaylistStore() {
     if (!accountId) throw new Error('Sign in to use playlists.');
     return requestForAccount(accountId, ...args);
   }, [accountId, requestForAccount]);
-  const api = useMemo(() => new PlaylistApi(request, uuid.v4), [request]);
+  const api = useMemo(() => new PlaylistApi(request, createOperationId), [request]);
   const store = useCallback((next: ServerPlaylist[]) => { if (!alive.current) return; current.current = next; setSnapshots(next); }, []);
   const observe = useCallback(async (playlist: ServerPlaylist) => {
     version.current++;

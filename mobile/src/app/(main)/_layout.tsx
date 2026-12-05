@@ -4,7 +4,7 @@ import { BlurTargetView, BlurView } from 'expo-blur';
 import { useRef, useState, type ComponentRef } from 'react';
 import { router, usePathname } from 'expo-router';
 import { Tabs, TabList, TabSlot, TabTrigger } from 'expo-router/ui';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import MainHeader from '../../components/navigation/MainHeader';
@@ -50,7 +50,7 @@ export default function MainTabs() {
       {!assistantOpen && <Pressable onPress={() => setMenuOpen(true)} accessibilityRole="button" accessibilityLabel="Create or join" style={({ pressed }) => [styles.add, { bottom: bottom + 1 }, pressed && styles.addPressed]}>
         <Ionicons name="add" size={31} color="#FFFFFF" accessible={false} />
       </Pressable>}
-      {!assistantOpen && <Pressable onPress={() => router.navigate('/assistant')} accessibilityRole="button" accessibilityLabel="Open Cuevo assistant" style={({ pressed }) => [styles.add, styles.assistant, { bottom: bottom + 1 }, pressed && styles.addPressed]}>
+      {Platform.OS !== 'web' && !assistantOpen && <Pressable onPress={() => router.navigate('/assistant')} accessibilityRole="button" accessibilityLabel="Open Cuevo assistant" style={({ pressed }) => [styles.add, styles.assistant, { bottom: bottom + 1 }, pressed && styles.addPressed]}>
         <Ionicons name="sparkles" size={26} color="#FFFFFF" accessible={false} />
       </Pressable>}
       {menuOpen && <CreateMenu blurTarget={blurTarget} onClose={() => setMenuOpen(false)} />}

@@ -1,7 +1,8 @@
+import { useActionAlert } from '../../../components/ActionAlerts';
 import PopModal, { PopModalPanel } from '../../../components/PopModal';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import ModalSurface from '../../../components/ModalSurface';
 import PrimaryButton from '../../../components/PrimaryButton';
 import { useServerRooms } from '../../../state/ServerRoomsContext';
@@ -12,6 +13,7 @@ import { colors } from '../../../theme/colors';
 import { fonts } from '../../../theme/fonts';
 
 export default function RoomCodeModal({ id, isPrivate, onClose, onChanged }: { id: string; isPrivate: boolean; onClose: () => void; onChanged: () => Promise<void> }) {
+  const showAlert = useActionAlert();
   const styles = useThemedStyles(baseStyles), colors = useAppColors();
   const { rotateCode, revokeCode } = useServerRooms();
   const [code, setCode] = useState<RoomJoinCode | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
@@ -31,8 +33,8 @@ export default function RoomCodeModal({ id, isPrivate, onClose, onChanged }: { i
         {isPrivate && <Text style={styles.copy}>People must accept your invitation before using a code to join this private room.</Text>}
         {code && <><Text selectable accessibilityLabel={`Room code ${code.code}`} style={styles.code}>{code.code}</Text><Text style={styles.copy}>Expires {new Date(code.expiresAt).toLocaleString()}</Text></>}
         {!!error && <Text accessibilityRole="alert" style={styles.copy}>{error}</Text>}
-        <PrimaryButton disabled={busy} label={busy ? 'Updating…' : code ? 'Replace code' : 'Generate new code'} onPress={() => Alert.alert('Generate a new code?', 'The previous code will stop working.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Generate', onPress: () => { void change(false); } }])} />
-        <Pressable disabled={busy} style={styles.revoke} accessibilityRole="button" onPress={() => Alert.alert('Disable room code?', 'The current code will stop working immediately.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Disable', style: 'destructive', onPress: () => { void change(true); } }])}><Text style={styles.copy}>Disable current code</Text></Pressable>
+        <PrimaryButton disabled={busy} label={busy ? 'Updating…' : code ? 'Replace code' : 'Generate new code'} onPress={() => showAlert('Generate a new code?', 'The previous code will stop working.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Generate', onPress: () => { void change(false); } }])} />
+        <Pressable disabled={busy} style={styles.revoke} accessibilityRole="button" onPress={() => showAlert('Disable room code?', 'The current code will stop working immediately.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Disable', style: 'destructive', onPress: () => { void change(true); } }])}><Text style={styles.copy}>Disable current code</Text></Pressable>
       </PopModalPanel>
     </View>
   </PopModal>;

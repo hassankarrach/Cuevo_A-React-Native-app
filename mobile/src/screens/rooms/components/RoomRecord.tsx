@@ -2,12 +2,12 @@ import { useThemedStyles } from '../../../theme/useThemedStyles';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { AccessibilityInfo, Animated, AppState, Easing, Image, StyleSheet, useAnimatedValue, View, type ImageSourcePropType } from 'react-native';
+import { AccessibilityInfo, Animated, AppState, Easing, Image, StyleSheet, View, type ImageSourcePropType } from 'react-native';
 
 export default function RoomRecord({ cover, playing, tint }: { cover?: ImageSourcePropType; playing: boolean; tint: string }) {
   const styles = useThemedStyles(baseStyles);
 
-  const rotation = useAnimatedValue(0);
+  const [rotation] = useState(() => new Animated.Value(0));
   const [reduceMotion, setReduceMotion] = useState(true);
   useEffect(() => {
     let active = true;

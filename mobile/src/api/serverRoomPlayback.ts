@@ -1,4 +1,4 @@
-import { uuid } from 'expo';
+import { createOperationId } from './operationId';
 import { ApiError } from './client';
 import type { RoomRequest } from './roomLifecycle';
 import { isServerRoomId } from './serverRooms';
@@ -49,7 +49,7 @@ export async function updateRoomPlayback(
 
   async function submit(current: RoomPlayback) {
     if (!active()) return current;
-    const body = { expectedRevision: current.revision, operationId: uuid.v4() };
+    const body = { expectedRevision: current.revision, operationId: createOperationId() };
     if (callback) {
       if (current.currentEntryId !== action.entryId || current.transitionId !== action.transitionId) return current;
       if (action.type === 'complete') {

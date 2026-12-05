@@ -2,12 +2,12 @@ import { useThemedStyles } from '../../../theme/useThemedStyles';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, StyleSheet, useAnimatedValue } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, StyleSheet } from 'react-native';
 
 export default function LiveIndicator() {
   const styles = useThemedStyles(baseStyles);
 
-  const pulse = useAnimatedValue(0);
+  const [pulse] = useState(() => new Animated.Value(0));
   const [reduceMotion, setReduceMotion] = useState(true);
 
   useEffect(() => {

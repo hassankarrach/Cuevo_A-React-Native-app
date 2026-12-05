@@ -167,6 +167,10 @@ export class SessionManager {
     }
   });
   requestForAccount = (accountId: string, path: string, options: Omit<RequestOptions, 'accessToken'> = {}) => this.authenticatedRequest(path, options, accountId);
+  getSocketToken = (accountId: string) => this.run(async () => {
+    if (this.session?.account.id !== accountId) throw new ApiError('Account changed.', 'ACCOUNT_CHANGED', 0);
+    return (await this.ensureSession()).accessToken;
+  });
   logout = () => this.run(async () => {
     const session = this.session;
     await this.clear();

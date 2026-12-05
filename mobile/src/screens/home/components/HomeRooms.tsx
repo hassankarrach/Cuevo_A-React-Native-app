@@ -1,7 +1,7 @@
 import { useAppColors, type AppColors } from '../../../theme/useAppColors';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import { Image, Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { discoverRooms, type RoomSort } from '../../../state/roomDiscovery';
 import { useServerRooms } from '../../../state/ServerRoomsContext';
@@ -31,6 +31,8 @@ function cardTint(genres: string[], colors: AppColors) {
 
 export default function HomeRooms({ grid = false, query = '', genre = 'all', sort = 'default', roomIds }: { grid?: boolean; query?: string; genre?: string; sort?: RoomSort; roomIds?: string[] }) {
   const colors = useAppColors();
+  const { width } = useWindowDimensions();
+  const wideGrid = grid && Platform.OS === 'web' && width >= 900;
   const styles = makeStyles(colors);
   const { rooms: serverRooms, loading, error, refresh } = useServerRooms();
   const remoteRooms = Object.values(serverRooms).filter(room => room.status === 'active' && room.permissions.canRead).map(room => ({
@@ -59,9 +61,9 @@ export default function HomeRooms({ grid = false, query = '', genre = 'all', sor
       {roomIds === undefined && loading && <Text style={styles.viewAllLabel}>Loading rooms…</Text>}
       {roomIds === undefined && !!error && <Pressable accessibilityRole="button" onPress={() => { void refresh(); }}><Text accessibilityRole="alert" style={styles.viewAllLabel}>{error} Tap to retry.</Text></Pressable>}
       {!loading && (roomIds !== undefined || !error) && displayedRooms.length === 0 && <View style={styles.empty}><Text style={styles.emptyTitle}>No rooms found</Text><Text style={styles.emptyCopy}>Try another search or change your filters.</Text></View>}
-      <Container {...(grid ? { style: styles.grid } : { horizontal: true, showsHorizontalScrollIndicator: false, style: styles.carousel, contentContainerStyle: styles.cards })}>
+      <Container {...(grid ? { style: [styles.grid, wideGrid && styles.wideGrid] } : { horizontal: true, showsHorizontalScrollIndicator: false, style: styles.carousel, contentContainerStyle: styles.cards })}>
         {displayedRooms.map((room) => (
-          <Pressable key={room.id} style={[styles.card, cardTint(room.genres, colors), grid && styles.gridCard]} accessibilityRole="button"
+          <Pressable key={room.id} style={[styles.card, cardTint(room.genres, colors), grid && styles.gridCard, wideGrid && styles.wideGridCard]} accessibilityRole="button"
             onPress={() => { Keyboard.dismiss(); router.push({ pathname: '/room/[id]', params: { id: room.id } }); }}
             accessibilityLabel={`Room, ${room.ended ? 'Ended' : room.role === 'participant' ? 'Joined' : room.role === 'host' ? 'Host' : 'Visitor'}, ${room.name}, ${room.visibility === 'private' ? 'private' : 'public'}. ${room.server ? room.artist : `Playing ${room.track} by ${room.artist}`}. ${room.listeners} listening.`}>
             <View pointerEvents="none" accessible={false} style={styles.decorationClip}>
@@ -92,6 +94,8 @@ const makeStyles = (colors: AppColors) => StyleSheet.create({
   gridSection: { marginTop: 24 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12 },
   gridCard: { width: '48%' },
+  wideGrid: { justifyContent: 'flex-start', columnGap: '2.5%' },
+  wideGridCard: { width: '23%' },
   section: { marginTop: 24, gap: 8 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   headingRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },

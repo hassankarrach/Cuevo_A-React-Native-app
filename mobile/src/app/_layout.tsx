@@ -2,6 +2,7 @@ import { ThemeProvider } from '../theme/ThemeContext';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { Stack } from 'expo-router';
@@ -18,6 +19,8 @@ import AndroidNavigationBar from '../components/AndroidNavigationBar';
 import { fontAssets } from '../theme/fonts';
 import { AuthProvider, useAuth } from '../state/AuthContext';
 import SessionGate from '../components/SessionGate';
+import ActionAlerts from '../components/ActionAlerts';
+import { useAppColors } from '../theme/useAppColors';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -37,7 +40,7 @@ export default function RootLayout() {
     <ThemeProvider><SafeAreaProvider>
       <AndroidNavigationBar />
       <ToastViewport>
-        <AuthProvider><SessionGate><AccountProviders /></SessionGate></AuthProvider>
+        <AuthProvider><SessionGate><ActionAlerts><AccountProviders /></ActionAlerts></SessionGate></AuthProvider>
       </ToastViewport>
     </SafeAreaProvider></ThemeProvider>
   );
@@ -45,7 +48,16 @@ export default function RootLayout() {
 
 function AccountProviders() {
   const { account } = useAuth();
+  const colors = useAppColors();
+  const routes = <Stack screenOptions={{ headerShown: false }} />;
   return <SettingsProvider key={account?.id ?? 'signed-out'}><BillingProvider><ProfileProvider><FriendshipsProvider>
-    <ServerRoomsProvider><MockRoomsProvider><PlaylistsProvider><NotificationsProvider><Stack screenOptions={{ headerShown: false }} /></NotificationsProvider></PlaylistsProvider></MockRoomsProvider></ServerRoomsProvider>
+    <ServerRoomsProvider><MockRoomsProvider><PlaylistsProvider><NotificationsProvider>
+      {Platform.OS === 'web' ? <View style={[styles.webCanvas, { backgroundColor: colors.canvas }]}><View style={styles.webContent}>{routes}</View></View> : routes}
+    </NotificationsProvider></PlaylistsProvider></MockRoomsProvider></ServerRoomsProvider>
   </FriendshipsProvider></ProfileProvider></BillingProvider></SettingsProvider>;
 }
+
+const styles = StyleSheet.create({
+  webCanvas: { flex: 1, alignItems: 'center' },
+  webContent: { flex: 1, width: '100%', maxWidth: 1160 },
+});

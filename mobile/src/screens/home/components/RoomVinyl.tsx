@@ -1,7 +1,7 @@
 import { useThemedStyles } from '../../../theme/useThemedStyles';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, StyleSheet, useAnimatedValue, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, StyleSheet, View } from 'react-native';
 
 import { roomPalettes, type RoomGenre } from './roomPalette';
 export type { RoomGenre } from './roomPalette';
@@ -9,7 +9,7 @@ export type { RoomGenre } from './roomPalette';
 export default function RoomVinyl({ genre, size = 34 }: { genre: RoomGenre; size?: number }) {
   const styles = useThemedStyles(baseStyles);
 
-  const rotation = useAnimatedValue(0);
+  const [rotation] = useState(() => new Animated.Value(0));
   const [reduceMotion, setReduceMotion] = useState(true);
 
   useEffect(() => {

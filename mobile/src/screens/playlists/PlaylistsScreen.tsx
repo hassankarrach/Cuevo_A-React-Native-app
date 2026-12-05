@@ -1,3 +1,4 @@
+import { useActionAlert } from '../../components/ActionAlerts';
 import PlaylistFilters, { playlistSortOptions, type PlaylistSort, type PlaylistVisibility } from './components/PlaylistFilters';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useAppColors } from '../../theme/useAppColors';
@@ -6,7 +7,7 @@ import { useFocusEffect } from 'expo-router';
 import { PlaylistListSkeleton } from '../../components/skeletons/ListSkeletons';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { StatusBar } from 'expo-status-bar';
-import { Alert, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePlaylists } from '../../state/PlaylistsContext';
 import { colors } from '../../theme/colors';
@@ -15,6 +16,7 @@ import PlaylistCard from './components/PlaylistCard';
 import { ApiError } from '../../api/client';
 
 export default function PlaylistsScreen() {
+  const showAlert = useActionAlert();
   const styles = useThemedStyles(baseStyles);
   const colors = useAppColors();
 
@@ -61,7 +63,7 @@ export default function PlaylistsScreen() {
       catch (cause) { setInvitationError(cause instanceof Error ? cause.message : 'Could not respond to invitation.'); }
       finally { responding.current = false; }
     };
-    Alert.alert('Playlist invitation', `${target.name} — invited by ${names[invitation.inviterAccountId] ?? 'a member'}. Accept or decline?`, [{ text: 'Cancel', style: 'cancel' }, { text: 'Decline', onPress: () => void respond('declined') }, { text: 'Accept', onPress: () => void respond('accepted') }]);
+    showAlert('Playlist invitation', `${target.name} — invited by ${names[invitation.inviterAccountId] ?? 'a member'}. Accept or decline?`, [{ text: 'Cancel', style: 'cancel' }, { text: 'Decline', onPress: () => void respond('declined') }, { text: 'Accept', onPress: () => void respond('accepted') }]);
   }
   return <SafeAreaView edges={['left', 'right']} style={styles.screen}>
     <StatusBar style={colors.dark ? 'light' : 'dark'} />

@@ -1,6 +1,24 @@
-# Session handoff — 2026-12-04
+# Session handoff — 2026-12-05
 
 ## Resume here
+
+### Room testing checkpoint
+
+The user confirmed upvoting and music playback. Advanced three-account room QA is deferred to a future agent. The [room socket QA handoff](ROOM_SOCKET_QA.md) records the remaining checks and the friend-discovery dependency. The simulator, Metro, Next.js, API, PostgreSQL and Mailpit were stopped after this session.
+
+The Next.js preview restores the tab’s session on refresh. A signed-in room hard refresh, logout persistence, and first-time profile setup followed by refresh were verified in Brave. For simulator sync, the API accepted the LAN WebSocket origin and rejected loopback. Hosts and members now check queue revisions on disconnect. Browser-to-simulator delivery still awaits a live retest.
+
+### Standalone web redesign handoff
+
+The next task is a visual redesign in Astra using the reference images the user plans to attach. The current standalone Next.js client is in [web/](../web/README.md). The user found the current visual composition too basic, so treat it as a functional baseline. Review the references before making layout decisions. Use the Expo app for Cuevo’s visual identity and component details, with a layout suited to desktop and phone browsers. Keep white light mode, neutral black and gray dark mode, orange accents, filled icons, and the existing Cuevo typography and artwork. Avoid brown-tinted menus or backgrounds.
+
+- **Preview** — Open `http://10.32.97.148:8082` in Brave. Next.js uses the local API at `http://10.32.97.148:8000`. The local, Git-ignored backend environment allows the exact browser Origin on HTTP and WebSockets. Android’s existing WebSocket Origin is also allowed. Check the current Wi-Fi IP and running services before restarting anything. Setup commands are in [web/README.md](../web/README.md).
+- **Preserve the flows** — Email login lands on Home. The logo is left, and search, notifications, and account controls are right. Search expands into a dedicated route with room, playlist and known-profile results. The profile menu leads to profile editing, settings, theme switching, help, and logout. The Verified seal reflects verified email. The PLUS pill links to the Plus page and identifies subscriber status when the API confirms it. The Home banner also opens Cuevo Plus. Web checkout is unavailable.
+- **Current layout** — The latest pass enlarged the square room cards and playlist cards, aligned the listing search fields with their titles, and made the Home banner taller with straight corners. The desktop room arranges participants, player, and queue left to right. Suggest opens in a centered dialog. These layout choices can be revisited with the references.
+- **Verified** — Brave rendered the latest desktop and phone layouts, including the matching navbar buttons, aligned collection headings, and centered Suggest dialog. The latest production web build and whitespace check passed. Earlier browser checks confirmed authenticated room and playlist sockets, a persisted vote and a live remote update, playlist catalog search and add/remove, and browser host audio start/pause. The temporary rooms were ended and the temporary playlist was deleted. Full invitation, notification-response, and two-device acceptance remain open.
+- **Workspace** — The Expo client also has account-scoped room and playlist WebSockets and a disconnected-room polling fallback. Native phone validation still needs an Android build containing the new client. Preserve existing work and follow the root and mobile ownership instructions.
+
+### Previous checkpoint — 2026-12-04
 
 Future portfolio reminder: the user selected Appetize for a recruiter-accessible browser demo after project completion. See [the saved recruiter demo plan](PROJECT_PLAN.md#recruiter-demo-after-project-completion). This is deferred; no hosting setup or upload is authorized by the reminder.
 

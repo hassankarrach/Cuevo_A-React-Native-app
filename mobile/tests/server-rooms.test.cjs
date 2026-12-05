@@ -78,7 +78,7 @@ const playbackScript = ts.transpileModule(
   { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
 ).outputText;
 new Function('module', 'exports', 'require', playbackScript)(playbackModule, playbackModule.exports, name => {
-  if (name === 'expo') return { uuid: { v4: () => room.hostAccountId } };
+  if (name === './operationId') return { createOperationId: () => room.hostAccountId };
   if (name === './client') return { ApiError };
   assert.equal(name, './serverRooms');
   return mod.exports;

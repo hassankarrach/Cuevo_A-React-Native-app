@@ -325,7 +325,12 @@ test('account-scoped action queued after another login cannot use the new accoun
   await manager.initialize();
   const login = manager.login('b@example.com', 'test-password');
   const action = manager.requestForAccount(account.id, '/api/v1/rooms', { method: 'POST', body: { name: 'Wrong actor' } });
+  const socket = manager.getSocketToken(account.id);
   await login;
-  await assert.rejects(action, error => error.code === 'ACCOUNT_CHANGED');
+  await Promise.all([
+    assert.rejects(action, error => error.code === 'ACCOUNT_CHANGED'),
+    assert.rejects(socket, error => error.code === 'ACCOUNT_CHANGED'),
+  ]);
+  assert.equal(await manager.getSocketToken(otherAccount.id), tokens().accessToken);
   assert.equal(writes, 0);
 });

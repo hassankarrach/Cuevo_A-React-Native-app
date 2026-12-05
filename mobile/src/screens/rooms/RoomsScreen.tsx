@@ -1,3 +1,4 @@
+import { useActionAlert } from '../../components/ActionAlerts';
 import PopModal, { PopModalPanel } from '../../components/PopModal';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useAppColors } from '../../theme/useAppColors';
@@ -7,7 +8,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { StatusBar } from 'expo-status-bar';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import HomeRooms from '../home/components/HomeRooms';
 import { useServerRooms } from '../../state/ServerRoomsContext';
@@ -25,6 +26,7 @@ const sortOptions: { value: RoomSort; label: string }[] = [
 ];
 
 export default function RoomsScreen() {
+  const showAlert = useActionAlert();
   const styles = useThemedStyles(baseStyles);
   const colors = useAppColors();
 
@@ -55,7 +57,7 @@ export default function RoomsScreen() {
     finally { responding.current = false; }
   }
   function review(invitation: RoomInvitation) {
-    Alert.alert('Room invitation', 'Accept this invitation to access the room. Joining is a separate step.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Decline', onPress: () => { void respond(invitation, 'declined'); } }, { text: 'Accept', onPress: () => { void respond(invitation, 'accepted'); } }]);
+    showAlert('Room invitation', 'Accept this invitation to access the room. Joining is a separate step.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Decline', onPress: () => { void respond(invitation, 'declined'); } }, { text: 'Accept', onPress: () => { void respond(invitation, 'accepted'); } }]);
   }
   const [sort, setSort] = useState<RoomSort>('default');
   const [sortOpen, setSortOpen] = useState(false);
@@ -68,7 +70,7 @@ export default function RoomsScreen() {
     <StatusBar style={colors.dark ? 'light' : 'dark'} />
     <View style={styles.titleRow}>
       <Text accessibilityRole="header" style={styles.title}>Rooms</Text>
-      <Pressable onPress={() => router.push('/nearby')} accessibilityRole="button" accessibilityLabel="Find nearby rooms" style={styles.nearbyButton}><Ionicons name="bluetooth" size={18} color={colors.primary} /><Text style={styles.nearbyLabel}>Nearby</Text></Pressable>
+      {Platform.OS !== 'web' && <Pressable onPress={() => router.push('/nearby')} accessibilityRole="button" accessibilityLabel="Find nearby rooms" style={styles.nearbyButton}><Ionicons name="bluetooth" size={18} color={colors.primary} /><Text style={styles.nearbyLabel}>Nearby</Text></Pressable>}
     </View>
     <View style={styles.searchRow}>
       <View style={styles.search}>

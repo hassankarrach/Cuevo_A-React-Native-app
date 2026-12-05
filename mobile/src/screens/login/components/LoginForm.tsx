@@ -1,5 +1,5 @@
 import GoogleAuthButton from '../../../components/GoogleAuthButton';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import PrimaryButton from '../../../components/PrimaryButton';
 import { colors } from '../../../theme/colors';
@@ -41,13 +41,13 @@ export default function LoginForm({ onSignUp, onForgotPassword, initialEmail = '
       {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
       <PrimaryButton label={submitting ? 'Signing in…' : 'Log in'} disabled={submitting} onPress={submit} />
 
-      <View style={styles.divider}>
+      {Platform.OS !== 'web' && <><View style={styles.divider}>
         <View style={styles.dividerLine} />
         <Text style={styles.dividerLabel}>or</Text>
         <View style={styles.dividerLine} />
       </View>
 
-      <GoogleAuthButton label="Sign in with Google" disabled={submitting} onError={setError} onBusy={busy => { pending.current = busy; setSubmitting(busy); }} />
+      <GoogleAuthButton label="Sign in with Google" disabled={submitting} onError={setError} onBusy={busy => { pending.current = busy; setSubmitting(busy); }} /></>}
 
 
       <Pressable disabled={submitting} onPress={onSignUp} accessibilityRole="button" style={styles.signupButton}>

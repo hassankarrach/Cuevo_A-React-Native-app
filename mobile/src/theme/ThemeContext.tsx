@@ -1,6 +1,5 @@
-import Storage from 'expo-sqlite/kv-store';
+import Storage from './appearanceStorage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Platform } from 'react-native';
 
 type Theme = 'light' | 'dark';
 const THEME_KEY = 'cuevo.appearance';
@@ -8,7 +7,7 @@ const ThemeContext = createContext<{ theme: Theme; toggleTheme: () => void } | n
 
 function readTheme(): Theme {
   try {
-    const saved = Platform.OS === 'web' ? globalThis.localStorage?.getItem(THEME_KEY) : Storage.getItemSync(THEME_KEY);
+    const saved = Storage.getItemSync(THEME_KEY);
     return saved === 'light' ? 'light' : 'dark';
   } catch {
     return 'dark';
@@ -20,8 +19,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const toggleTheme = useCallback(() => setTheme(current => current === 'dark' ? 'light' : 'dark'), []);
   useEffect(() => {
     try {
-      if (Platform.OS === 'web') globalThis.localStorage?.setItem(THEME_KEY, theme);
-      else Storage.setItemSync(THEME_KEY, theme);
+      Storage.setItemSync(THEME_KEY, theme);
     } catch (error) {
       console.warn('Could not save appearance preference', error);
     }

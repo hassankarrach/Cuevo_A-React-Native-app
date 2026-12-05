@@ -23,7 +23,7 @@ const noop = () => {};
 type Props = {
   room: RoomHeaderDetails; playback: Playback; role: 'host' | 'participant' | 'visitor';
   participantIds: string[]; hostId?: string; people?: Record<string, ParticipantProfile>;
-  activity: RoomActivityEvent[]; children?: ReactNode; notice?: string; onRetry?: () => void;
+  activity: RoomActivityEvent[]; children?: ReactNode; audio?: ReactNode; notice?: string; onRetry?: () => void;
   onToggle?: () => void; onNext?: () => void; onSeek?: (seconds: number) => void;
   playbackStatus?: RoomPlayback['status']; playbackError?: string;
   allowVisitorVote?: boolean; canRemoveTrack?: (id: string) => boolean;
@@ -33,7 +33,7 @@ type Props = {
   onSuggest?: () => void; onInvite?: () => void; onEnd?: () => void; onLeave?: () => void; onJoin?: () => void;
 };
 /** One original room layout, shared by local and server data sources. */
-export default function RoomPage({ room, playback, role, participantIds, hostId, people, activity, children, notice, onRetry, onToggle, onNext, onSeek, onVote, onRemove, onSuggest, onInvite, onEnd, onLeave, onJoin, onEdit, onCode, onNearby, allowVisitorVote, canRemoveTrack, queueLoading, queueError, onQueueRetry, playbackStatus, playbackError }: Props) {
+export default function RoomPage({ room, playback, role, participantIds, hostId, people, activity, children, audio, notice, onRetry, onToggle, onNext, onSeek, onVote, onRemove, onSuggest, onInvite, onEnd, onLeave, onJoin, onEdit, onCode, onNearby, allowVisitorVote, canRemoveTrack, queueLoading, queueError, onQueueRetry, playbackStatus, playbackError }: Props) {
   const styles = useThemedStyles(baseStyles);
   const colors = useAppColors();
   const blurTarget = useRef<ComponentRef<typeof View> | null>(null);
@@ -52,6 +52,7 @@ export default function RoomPage({ room, playback, role, participantIds, hostId,
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.content, { paddingTop: 44, paddingBottom: Math.max(insets.bottom, 16) + 90 }]}>
       {notice ? <View style={styles.participants}><Text accessibilityRole="alert" style={styles.hostTitle}>{notice}</Text>{onRetry && <Pressable accessibilityRole="button" onPress={onRetry} style={styles.invite}><Text style={styles.inviteLabel}>Try again</Text></Pressable>}</View> : <>
       <RoomHeaderCard room={room} playback={playback} isHost={role === 'host'} controlsEnabled={!!onToggle} onToggle={onToggle ?? noop} onNext={onNext ?? noop} onSeek={onSeek} playbackStatus={playbackStatus} />
+      {audio}
       {!!playbackError && <Text accessibilityRole="alert" style={styles.playbackNote}>{playbackError}</Text>}
       {playbackStatus === 'error' && <Text style={styles.playbackNote}>{role === 'host' ? 'Audio stopped. Retry playback or skip this track.' : 'Audio stopped on the host’s device.'}</Text>}
       {ended && <Text style={styles.playbackNote}>This room has ended. You can still view its queue and participants.</Text>}

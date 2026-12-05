@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import type { RoomRequest } from '../../../api/roomLifecycle';
 import { loadAudiusStream, type PlaybackAction, type RoomPlayback } from '../../../api/serverRoomPlayback';
 
-type Props = {
+export type RoomAudiusPlayerProps = {
   request: RoomRequest;
   songId: string;
   snapshot: RoomPlayback & { currentEntryId: string; transitionId: string };
@@ -13,7 +13,7 @@ type Props = {
   onProgress: (transitionId: string, seconds: number) => void;
 };
 
-export default function RoomAudiusPlayer({ request, songId, snapshot, seek, onEvent, onProgress }: Props) {
+export default function RoomAudiusPlayer({ request, songId, snapshot, seek, onEvent, onProgress }: RoomAudiusPlayerProps) {
   const player = useVideoPlayer(null, instance => { instance.timeUpdateEventInterval = 0.5; });
   const { status } = useEvent(player, 'statusChange', { status: player.status });
   const { currentEntryId, transitionId } = snapshot;

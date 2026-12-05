@@ -1,5 +1,17 @@
 # Local development — MacBook Air M1
 
+## Responsive browser preview
+
+Start the standalone Next.js client from `web/` with the development API’s LAN address. Replace `<mac-lan-ip>` with the Mac’s current Wi-Fi IP.
+
+```sh
+NEXT_PUBLIC_API_URL="http://<mac-lan-ip>:8000" npm run dev
+```
+
+Open `http://<mac-lan-ip>:8082` on the Mac or a phone on the same network. The API must listen on the LAN. Its HTTP and WebSocket allowlists must include the exact preview URL. Sign in with email and password. The browser restores the tab’s session and current page on refresh.
+
+Use one account in the browser to join a room hosted by another account on mobile. Vote in the browser and watch for the update on mobile. Open the same shared playlist on both devices and verify that a permitted edit reaches the other view. Use a native build for Bluetooth discovery and native Google Sign-In testing.
+
 ## Current runtime checkpoint — 2026-11-30
 
 Use [SESSION_HANDOFF.md](SESSION_HANDOFF.md) and [FRONTEND_INTEGRATION.md](FRONTEND_INTEGRATION.md) for current status; older setup narratives below predate the integrated backend. Shutdown completed after implementation commit `d5f211b` was pushed: iPhone 17 is shut down, Simulator app is closed, local Uvicorn API is stopped, and `backend-postgres-1` / `backend-mailpit-1` are verified Exited (0). Volumes/accounts were retained. Metro was left running; check before starting a duplicate.

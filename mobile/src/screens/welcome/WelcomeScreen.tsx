@@ -3,7 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 import LottieView from 'lottie-react-native';
 import { useCallback, useRef, useState, type ComponentRef } from 'react';
 import { BlurTargetView } from 'expo-blur';
-import { StyleSheet, View } from 'react-native';
+import { Image, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import welcomeAnimation from '../../../assets/animations/cuevo-welcome.json';
@@ -23,9 +23,14 @@ import WelcomeContent, { WelcomeLogin } from './components/WelcomeContent';
 import WelcomePrimaryButton from './components/WelcomePrimaryButton';
 import WelcomeBrand from './components/WelcomeBrand';
 import WelcomeCharacters from './components/WelcomeCharacters';
+import PrimaryButton from '../../components/PrimaryButton';
 
 export default function WelcomeScreen() {
   const { account } = useAuth();
+  const { width, height } = useWindowDimensions();
+  const web = Platform.OS === 'web';
+  const wideWeb = web && width >= 768;
+  const artworkWidth = wideWeb ? Math.min(width * 0.42, 510) : Math.min(width - 48, 330);
   const swipeBlurTarget = useRef<ComponentRef<typeof View> | null>(null);
   const insets = useSafeAreaInsets();
   const [authMode, setAuthMode] = useState<'login' | 'signup' | 'verify' | 'profile' | 'forgot' | 'reset' | 'notifications' | null>(account && !account.profileCompleted ? 'profile' : null);
@@ -49,7 +54,19 @@ export default function WelcomeScreen() {
   return (
     <View style={styles.container}>
       <BlurTargetView ref={swipeBlurTarget} pointerEvents="none" style={StyleSheet.absoluteFill}><WelcomeBackground /></BlurTargetView>
-      <SafeAreaView style={styles.container} accessibilityElementsHidden={authMode !== null} importantForAccessibility={authMode !== null ? 'no-hide-descendants' : 'auto'}>
+      {web ? <ScrollView style={styles.container} contentContainerStyle={[styles.webScroll, { minHeight: height }]} accessibilityElementsHidden={authMode !== null}>
+        <View style={[styles.webIntro, wideWeb && styles.webIntroWide]}>
+          <View style={[styles.webCopy, wideWeb && styles.webCopyWide]}>
+            <WelcomeBrand />
+            <WelcomeContent />
+            <View style={styles.webActions}>
+              <PrimaryButton label="Get started" onPress={() => setAuthMode(account ? 'profile' : registration ? 'verify' : 'signup')} />
+              <WelcomeLogin onLoginPress={() => setAuthMode('login')} />
+            </View>
+          </View>
+          <Image source={require('../../../assets/illustrations/cuevo-welcome-art.png')} style={{ width: artworkWidth, height: artworkWidth * 1312 / 1199 }} resizeMode="contain" accessible={false} />
+        </View>
+      </ScrollView> : <SafeAreaView style={styles.container} accessibilityElementsHidden={authMode !== null} importantForAccessibility={authMode !== null ? 'no-hide-descendants' : 'auto'}>
         <StatusBar style="dark" />
         <View style={styles.brandSpace} />
         <WelcomeContent />
@@ -70,7 +87,7 @@ export default function WelcomeScreen() {
           <WelcomePrimaryButton blurTarget={swipeBlurTarget} onPress={() => setAuthMode(account ? 'profile' : registration ? 'verify' : 'signup')} />
           <WelcomeLogin onLoginPress={() => setAuthMode('login')} />
         </View>
-      </SafeAreaView>
+      </SafeAreaView>}
       <AuthModal visible={authMode !== null} scrollEnabled
         progress={authMode === 'verify' ? 33 : authMode === 'profile' ? 67 : authMode === 'notifications' ? 100 : undefined}
         title={authMode ? titles[authMode] : ''}
@@ -81,12 +98,12 @@ export default function WelcomeScreen() {
         {authMode === 'verify' && registration && <VerifyEmailForm key={registration.challengeId} challenge={registration} onVerified={() => { setLoginEmail(registration.email); setRegistration(null); setAuthMode('login'); }} />}
         {authMode === 'forgot' && <ForgotPasswordForm initialEmail={resetChallenge.email} resendAt={resetChallenge.resendAt} onRequested={(email, resendAt) => setResetChallenge({ email, resendAt })} onLogin={() => setAuthMode('login')} onReset={() => setAuthMode('reset')} />}
         {authMode === 'reset' && <ResetPasswordForm email={resetChallenge.email} resendAt={resetChallenge.resendAt} onRequested={(email, resendAt) => setResetChallenge({ email, resendAt })} onLogin={() => { setLoginEmail(resetChallenge.email); setResetChallenge({ email: '', resendAt: 0 }); setAuthMode('login'); }} />}
-        {authMode === 'profile' && <ProfileForm onExplore={() => setAuthMode('notifications')} />}
+        {authMode === 'profile' && <ProfileForm onExplore={() => { if (web) router.replace('/home'); else setAuthMode('notifications'); }} />}
         {authMode === 'notifications' && <NotificationPermissionForm onContinue={finishAccountSetup} />}
       </AuthModal>
-      <View pointerEvents="none" style={[styles.brandOverlay, { top: insets.top }]}>
+      {!web && <View pointerEvents="none" style={[styles.brandOverlay, { top: insets.top }]}>
         <WelcomeBrand />
-      </View>
+      </View>}
     </View>
   );
 }
@@ -95,6 +112,12 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
+  webScroll: { justifyContent: 'center', padding: 24 },
+  webIntro: { width: '100%', alignItems: 'center', gap: 20 },
+  webIntroWide: { flexDirection: 'row', justifyContent: 'center', gap: 36 },
+  webCopy: { width: '100%', maxWidth: 390, gap: 10 },
+  webCopyWide: { flexShrink: 1 },
+  webActions: { alignSelf: 'center', width: '100%', maxWidth: 300, paddingTop: 16 },
   brandSpace: { height: 79.26 },
   brandOverlay: { position: 'absolute', left: 0, right: 0, zIndex: 20 },
   hero: {

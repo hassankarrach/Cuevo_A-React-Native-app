@@ -1,7 +1,8 @@
-import { uuid } from 'expo';
+import { useActionAlert } from '../../components/ActionAlerts';
+import { createOperationId } from '../../api/operationId';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
-import { Alert, AppState } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Platform } from 'react-native';
 import { loadRoomQueue, updateRoomQueue } from '../../api/serverRoomQueue';
 import { loadRoomPlayback, updateRoomPlayback, type PlaybackAction, type RoomPlayback } from '../../api/serverRoomPlayback';
 import { searchPlaylistSongs } from '../../api/playlistSongs';
@@ -11,6 +12,7 @@ import type { RoomDetail } from '../../api/roomLifecycle';
 import { useAuth } from '../../state/AuthContext';
 import { useServerRooms } from '../../state/ServerRoomsContext';
 import { useLocalProfile } from '../../state/ProfileContext';
+import { useResourceEvents } from '../../state/useResourceEvents';
 import { showToast } from '../../utils/toast';
 import InvitePeopleModal from '../../components/InvitePeopleModal';
 import RoomPage from './RoomPage';
@@ -22,6 +24,7 @@ import RoomCodeModal from './components/RoomCodeModal';
 import type { Playback } from '../../state/roomQueue';
 
 export default function ServerRoomScreen({ id }: { id: string }) {
+  const showAlert = useActionAlert();
   const { account } = useAuth(), { profile } = useLocalProfile();
   const { request, loadRoom, join, leave, end, update, busy, recordAction } = useServerRooms();
   const [room, setRoom] = useState<RoomDetail | null>(null);
@@ -40,6 +43,7 @@ export default function ServerRoomScreen({ id }: { id: string }) {
   const [playbackError, setPlaybackError] = useState('');
   const [playbackBusy, setPlaybackBusy] = useState(false);
   const [position, setPosition] = useState<{ transitionId: string; seconds: number }>();
+  const [guestClock, setGuestClock] = useState<{ snapshot: RoomPlayback; seconds: number }>();
   const [seek, setSeek] = useState<typeof position>();
   const playbackCommands = useRef(Promise.resolve());
   const focusGeneration = useRef(0);
@@ -118,6 +122,43 @@ export default function ServerRoomScreen({ id }: { id: string }) {
       subscription.remove();
     };
   }, [reload, recordAction]));
+  const watchRoom = focused && room?.status === 'active';
+  const queueRevision = queue?.revision;
+  const roomEventsConnected = useResourceEvents('room', id, watchRoom ? queueRevision ?? room.revision : undefined, reload);
+  const watchGuestPlayback = watchRoom && !room.permissions.canManage;
+  useEffect(() => {
+    if (!watchRoom || roomEventsConnected) return;
+    let stopped = false;
+    let pending = false;
+    const timer = setInterval(async () => {
+      if (pending || AppState.currentState !== 'active' || queuePending.current) return;
+      const started = sequence.current;
+      pending = true;
+      try {
+        const latest = await loadRoomQueue(request, id);
+        if (stopped || !active.current || started !== sequence.current || queuePending.current) return;
+        if (latest.revision !== queueRevision) await reload();
+      } catch {
+        // Recheck authorization and surface errors through the normal room loader.
+        if (!stopped && active.current && started === sequence.current && !queuePending.current) {
+          await reload().catch(() => undefined);
+        }
+      } finally {
+        pending = false;
+      }
+    }, 2500);
+    return () => { stopped = true; clearInterval(timer); };
+  }, [id, reload, request, roomEventsConnected, queueRevision, watchRoom]);
+
+  useEffect(() => {
+    if (!watchGuestPlayback || snapshot?.status !== 'playing') return;
+    const started = performance.now();
+    const timer = setInterval(() => {
+      if (AppState.currentState !== 'active') return;
+      setGuestClock({ snapshot, seconds: (snapshot.positionMs + performance.now() - started) / 1000 });
+    }, 250);
+    return () => clearInterval(timer);
+  }, [snapshot, watchGuestPlayback]);
   const runPlayback = useCallback((expected: RoomPlayback, action: PlaybackAction) => {
     if (!active.current) return;
     const generation = focusGeneration.current;
@@ -160,7 +201,7 @@ export default function ServerRoomScreen({ id }: { id: string }) {
     queuePending.current = true;
     setQueueBusy(true);
     try {
-      const updated = await updateRoomQueue(request, queue, uuid.v4(), action);
+      const updated = await updateRoomQueue(request, queue, createOperationId(), action);
       if (active.current) {
         sequence.current++;
         setQueue(updated);
@@ -197,10 +238,15 @@ export default function ServerRoomScreen({ id }: { id: string }) {
       score: entry.score - entry.myVote, vote: entry.myVote,
     })),
     currentId: currentEntry?.id ?? null, isPlaying: snapshot?.status === 'playing',
-    elapsed: position && position.transitionId === snapshot?.transitionId ? position.seconds : (snapshot?.positionMs ?? 0) / 1000,
+    elapsed: watchGuestPlayback && guestClock && guestClock.snapshot === snapshot && currentEntry
+      ? Math.min(guestClock.seconds, currentEntry.durationMs / 1000)
+      : position && position.transitionId === snapshot?.transitionId ? position.seconds : (snapshot?.positionMs ?? 0) / 1000,
     ended: room?.status === 'ended', nextOrder: 0,
   };
+  const audio = hostStream && currentEntry && <RoomAudiusPlayer key={hostStream.transitionId} request={request} songId={currentEntry.songId}
+    snapshot={hostStream} seek={seek} onEvent={runPlayback} onProgress={onProgress} />;
   return <RoomPage
+    audio={Platform.OS === 'web' ? audio : undefined}
     room={{ name: room?.name ?? 'Room', host: room?.hostAccountId === account?.id ? 'You' : people[room?.hostAccountId ?? '']?.displayName ?? 'Host', genres: '', participants: room?.participantsCount ?? 0, visibility: room?.visibility }}
     playback={playback} role={room?.viewerRole === 'member' ? 'participant' : room?.viewerRole ?? 'visitor'}
     participantIds={room?.participants.map(person => person.accountId) ?? []} hostId={room?.hostAccountId} people={people} activity={[]}
@@ -219,20 +265,19 @@ export default function ServerRoomScreen({ id }: { id: string }) {
     onVote={canChangeQueue ? (entryId, value) => { void mutateQueue({ type: 'vote', entryId, value }).catch(reportQueueError); } : undefined}
     canRemoveTrack={entryId => !!queue?.items.some(entry => entry.id === entryId &&
       (room?.permissions.canManage || entry.addedByAccountId === account?.id))}
-    onRemove={canChangeQueue ? entryId => Alert.alert('Remove this suggestion?', '', [
+    onRemove={canChangeQueue ? entryId => showAlert('Remove this suggestion?', '', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Remove', style: 'destructive', onPress: () => { void mutateQueue({ type: 'remove', entryId }).catch(reportQueueError); } },
     ]) : undefined}
     onJoin={available && room.permissions.canJoin ? () => { void change(() => join(id, room.revision), 'Joined room'); } : undefined}
-    onLeave={available && room.permissions.canLeave ? () => Alert.alert('Leave room?', 'You will leave the participant list.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Leave', onPress: () => { void change(() => leave(id, room.revision), 'Left room'); } }]) : undefined}
-    onEnd={available && room.permissions.canManage ? () => Alert.alert('End this room?', 'Joining and further changes will close. The room remains available to authorized viewers.', [{ text: 'Cancel', style: 'cancel' }, { text: 'End room', style: 'destructive', onPress: () => { void change(() => end(id, room.revision), 'Room ended'); } }]) : undefined}
+    onLeave={available && room.permissions.canLeave ? () => showAlert('Leave room?', 'You will leave the participant list.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Leave', onPress: () => { void change(() => leave(id, room.revision), 'Left room'); } }]) : undefined}
+    onEnd={available && room.permissions.canManage ? () => showAlert('End this room?', 'Joining and further changes will close. The room remains available to authorized viewers.', [{ text: 'Cancel', style: 'cancel' }, { text: 'End room', style: 'destructive', onPress: () => { void change(() => end(id, room.revision), 'Room ended'); } }]) : undefined}
     onInvite={available && room.permissions.canInvite ? () => setInviteOpen(true) : undefined}
     onEdit={available && room.permissions.canManage ? () => setEditingRoom(room) : undefined}
-    onNearby={available && room.permissions.canManage ? () => setNearbyOpen(true) : undefined}
+    onNearby={Platform.OS !== 'web' && available && room.permissions.canManage ? () => setNearbyOpen(true) : undefined}
     onCode={available && room.permissions.canManage ? () => setCodeOpen(true) : undefined}
   >
-    {hostStream && currentEntry && <RoomAudiusPlayer key={hostStream.transitionId} request={request} songId={currentEntry.songId}
-      snapshot={hostStream} seek={seek} onEvent={runPlayback} onProgress={onProgress} />}
+    {Platform.OS !== 'web' && audio}
     {suggestOpen && room?.status === 'active' && <SongPickerModal visible title="Suggest a song"
       onClose={() => setSuggestOpen(false)} songIds={entries.map(entry => entry.songId)} searchSongs={searchSongs}
       onAdd={async songId => { await mutateQueue({ type: 'suggest', songId }); setSuggestOpen(false); }} />}

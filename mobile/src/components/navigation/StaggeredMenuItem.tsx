@@ -1,8 +1,8 @@
-import { useEffect, type ReactNode } from 'react';
-import { AccessibilityInfo, Animated, Easing, useAnimatedValue } from 'react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { AccessibilityInfo, Animated, Easing } from 'react-native';
 
 export default function StaggeredMenuItem({ index, children }: { index: number; children: ReactNode }) {
-  const progress = useAnimatedValue(0);
+  const [progress] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     let mounted = true;

@@ -1,3 +1,4 @@
+import { useActionAlert } from '../../components/ActionAlerts';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useAppColors } from '../../theme/useAppColors';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -5,7 +6,7 @@ import { BlurTargetView } from 'expo-blur';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useRef, useState, type ComponentRef } from 'react';
-import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { canEditPlaylistSongs, playlistEditPolicy } from '../../data/mockPlaylists';
 import EditPlaylistModal from './components/EditPlaylistModal';
@@ -15,6 +16,8 @@ import { getMockAccount } from '../../data/mockAccounts';
 import { getSong, type Song } from '../../data/songs';
 import { useLocalProfile } from '../../state/ProfileContext';
 import { usePlaylists } from '../../state/PlaylistsContext';
+import { useResourceEvents } from '../../state/useResourceEvents';
+import { ApiError } from '../../api/client';
 import { showToast } from '../../utils/toast';
 import { colors } from '../../theme/colors';
 import { fonts } from '../../theme/fonts';
@@ -28,6 +31,7 @@ export default function PlaylistScreen() {
   return <PlaylistContent key={`${id}-${attempt}`} id={id} onRetry={() => setAttempt(value => value + 1)} />;
 }
 function PlaylistContent({ id, onRetry }: { id: string; onRetry: () => void }) {
+  const showAlert = useActionAlert();
   const styles = useThemedStyles(baseStyles);
   const colors = useAppColors();
 
@@ -39,15 +43,29 @@ function PlaylistContent({ id, onRetry }: { id: string; onRetry: () => void }) {
   const [editOpen, setEditOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [cacheStatus, setCacheStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [revision, setRevision] = useState<string>();
   const playlist = playlists.find(item => item.id === id);
+  const refreshPlaylist = useCallback(async () => {
+    try {
+      const result = await loadPlaylist(id);
+      setRevision(result.revision);
+    } catch (cause) {
+      if (cause instanceof ApiError && (cause.status === 403 || cause.status === 404)) {
+        setRevision(undefined);
+        setCacheStatus('error');
+      }
+      throw cause;
+    }
+  }, [id, loadPlaylist]);
   useFocusEffect(useCallback(() => {
     let active = true;
     setCacheStatus('loading');
-    void loadPlaylist(id).then(() => { if (active) setCacheStatus('ready'); }).catch(cause => {
+    void refreshPlaylist().then(() => { if (active) setCacheStatus('ready'); }).catch(cause => {
       if (active) { setCacheStatus('error'); showToast('error', 'Could not load playlist', cause instanceof Error ? cause.message : 'Please try again.'); }
     });
     return () => { active = false; };
-  }, [id, loadPlaylist]));
+  }, [refreshPlaylist]));
+  useResourceEvents('playlist', id, cacheStatus === 'ready' ? revision : undefined, refreshPlaylist);
   async function change(operation: () => Promise<void>, message: string) {
     try { await operation(); showToast('success', message); }
     catch (cause) { showToast('error', 'Could not update playlist', cause instanceof Error ? cause.message : 'Refresh and try again.'); }
@@ -62,7 +80,7 @@ function PlaylistContent({ id, onRetry }: { id: string; onRetry: () => void }) {
   const policy = playlistEditPolicy(playlist);
   function showSongActions(song: Song) {
     const index = playlist!.songIds.indexOf(song.id);
-    Alert.alert(song.title, 'Edit playlist', [
+    showAlert(song.title, 'Edit playlist', [
       ...(index > 0 ? [{ text: 'Move up', onPress: () => void change(() => moveSong(id, song.id, -1), 'Song moved') }] : []),
       ...(index < playlist!.songIds.length - 1 ? [{ text: 'Move down', onPress: () => void change(() => moveSong(id, song.id, 1), 'Song moved') }] : []),
       { text: 'Remove from playlist', style: 'destructive', onPress: () => void change(() => removeSong(id, song.id), 'Song removed from playlist') },
@@ -93,7 +111,7 @@ function PlaylistContent({ id, onRetry }: { id: string; onRetry: () => void }) {
           </Pressable>
           {canEdit && <Pressable onPress={() => showSongActions(song)} accessibilityRole="button" accessibilityLabel={`Options for ${song.title}`} style={styles.more}><Ionicons name="ellipsis-horizontal" size={21} color={colors.textSecondary} /></Pressable>}
         </View>)}
-        {isOwner && <Pressable accessibilityRole="button" accessibilityLabel="Delete playlist" style={styles.action} onPress={() => Alert.alert('Delete playlist?', 'This permanently deletes the playlist. Songs remain in the catalog.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => { void deletePlaylist(id).then(goBack).catch(cause => showToast('error', 'Could not delete playlist', cause instanceof Error ? cause.message : 'Please try again.')); } }])}><Text style={styles.actionLabel}>Delete playlist</Text></Pressable>}
+        {isOwner && <Pressable accessibilityRole="button" accessibilityLabel="Delete playlist" style={styles.action} onPress={() => showAlert('Delete playlist?', 'This permanently deletes the playlist. Songs remain in the catalog.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => { void deletePlaylist(id).then(goBack).catch(cause => showToast('error', 'Could not delete playlist', cause instanceof Error ? cause.message : 'Please try again.')); } }])}><Text style={styles.actionLabel}>Delete playlist</Text></Pressable>}
         {playlist.songIds.length === 0 && <View style={styles.empty}><Ionicons name="albums" size={36} color={colors.primary} /><Text style={styles.songTitle}>Make room for your favorites.</Text><Text style={styles.artist}>Add a song to start this playlist.</Text></View>}
       </ScrollView>
     </BlurTargetView>

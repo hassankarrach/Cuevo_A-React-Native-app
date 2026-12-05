@@ -3,7 +3,7 @@ import { useAppColors } from '../../theme/useAppColors';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useRef, useState, type ComponentProps } from 'react';
-import { Keyboard, Pressable, Text, TextInput, View } from 'react-native';
+import { Keyboard, Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { useBilling } from '../../state/BillingContext';
 import PaymentMethodList from '../subscriptions/PaymentMethodList';
 import PrimaryButton from '../../components/PrimaryButton';
@@ -67,7 +67,7 @@ export default function SettingsScreen() {
       <SettingsRow title="Change password" subtitle={'Update your account password'} icon="lock-closed" onPress={() => toggle('password')} expanded={panel === 'password'} />
       {panel === 'password' && <ChangePasswordForm />}
       <View style={styles.divider} />
-      <SettingsRow title="Linked accounts" subtitle={'Manage Google sign-in'} icon="link" onPress={() => toggle('accounts')} expanded={panel === 'accounts'} />
+      {Platform.OS !== 'web' && <SettingsRow title="Linked accounts" subtitle={'Manage Google sign-in'} icon="link" onPress={() => toggle('accounts')} expanded={panel === 'accounts'} />}
       {panel === 'accounts' && <LinkedAccountsForm />}
     </View></View>
     <View style={styles.section}><Text style={styles.sectionLabel}>BILLING</Text><View style={styles.card}>
