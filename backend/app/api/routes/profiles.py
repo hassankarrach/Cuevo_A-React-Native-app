@@ -25,6 +25,7 @@ from app.profiles.schemas import (
     PrivacyUpdate,
     ProfilePermissions,
     ProfileResponse,
+    ProfileSearchResponse,
     ProfileUpdate,
     RelationshipResponse,
 )
@@ -559,6 +560,52 @@ def update_music_preferences(
         raise _not_found()
     profile.preferred_genres = payload.preferred_genres
     return _profile_response(db, principal.account.id, profile)
+
+
+@router.get(
+    "/profiles",
+    response_model=ProfileSearchResponse,
+    response_model_exclude_unset=True,
+    responses={401: {"description": "Authentication required"}},
+)
+def search_profiles(
+    q: str = Query(
+        min_length=2,
+        max_length=100,
+        description="Case-insensitive username or display-name search.",
+    ),
+    cursor: UUID | None = None,
+    limit: int = Query(default=20, ge=1, le=50),
+    principal: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
+) -> ProfileSearchResponse:
+    query = q.strip()
+    if len(query) < 2:
+        raise APIError(
+            422,
+            "VALIDATION_ERROR",
+            "Search terms must contain at least 2 characters.",
+        )
+    escaped_query = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    pattern = f"%{escaped_query}%"
+    statement = select(Profile).where(
+        Profile.account_id != principal.account.id,
+        (Profile.username.ilike(pattern, escape="\\"))
+        | (Profile.display_name.ilike(pattern, escape="\\")),
+    )
+    if cursor is not None:
+        statement = statement.where(Profile.account_id > cursor)
+    profiles = db.scalars(
+        statement.order_by(Profile.account_id).limit(limit + 1)
+    ).all()
+    has_more = len(profiles) > limit
+    page = profiles[:limit]
+    items = [
+        _profile_response(db, principal.account.id, profile)
+        for profile in page
+    ]
+    next_cursor = page[-1].account_id if has_more and page else None
+    return ProfileSearchResponse(items=items, next_cursor=next_cursor)
 
 
 @router.get(

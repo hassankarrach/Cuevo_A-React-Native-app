@@ -1,35 +1,14 @@
 # Subscription offers and entitlements
 
-The backend exposes a deterministic, server-authoritative Free/Plus
-demonstration. It does not collect payment or represent a paid activation.
-There are no prices, currency, tax policy, billing periods, payment provider,
-payment SDK, webhooks, or card data.
+The backend exposes a deterministic, server-authoritative Free/Plus demonstration. It does not collect payment or represent a paid activation. There are no prices, currency, tax policy, billing periods, payment provider, payment SDK, webhooks, or card data.
 
 ## Offers and lifecycle
 
-`Free` is the default for every account. The `Plus (Demo)` offer only enables
-the optional `playlist_invited_edit` capability, which lets a playlist owner
-select the existing invited-only editing policy. Plus does not change playlist
-visibility, grant access to private playlists, change invitation status,
-override room access, or enable invitee-only voting. No mandatory feature is
-gated, and neither offer defines a usage limit.
+`Free` is the default for every account. The `Plus (Demo)` offer only enables the optional `playlist_invited_edit` capability, which lets a playlist owner select the existing invited-only editing policy. Plus does not change playlist visibility, grant access to private playlists, change invitation status, override room access, or enable invitee-only voting. No mandatory feature is gated, and neither offer defines a usage limit.
 
-Selecting an offer takes effect immediately. A Plus demonstration lasts 30
-days, does not renew, and expires back to Free. Selecting Free is immediate
-cancellation; existing playlists and invitations remain stored. After a
-downgrade, the owner can still manage existing playlists, but invited
-collaborators can no longer edit a playlist whose policy is `collaborators`.
-Private read access remains controlled by accepted invitations, independent
-of the offer.
+Selecting an offer takes effect immediately. A Plus demonstration lasts 30 days, does not renew, and expires back to Free. Selecting Free is immediate cancellation; existing playlists and invitations remain stored. After a downgrade, the owner can still manage existing playlists, but invited collaborators can no longer edit a playlist whose policy is `collaborators`. Private read access remains controlled by accepted invitations, independent of the offer.
 
-Offer definitions are stored in `subscription_plans`; each account's current
-plan, effective time, and optional expiry are stored on its account row.
-Plan changes lock that row and persist an operation record in the same
-transaction. The per-account `operationId` is idempotent: the same ID and
-target returns the original result, while reusing it for a different target
-returns `409 IDEMPOTENCY_CONFLICT`. A distinct request for the already-current
-offer is a successful no-op. Expiration is applied on the next subscription
-read/change or capability check, and the resulting Free state is persisted.
+Offer definitions are stored in `subscription_plans`; each account's current plan, effective time, and optional expiry are stored on its account row. Plan changes lock that row and persist an operation record in the same transaction. The per-account `operationId` is idempotent: the same ID and target returns the original result, while reusing it for a different target returns `409 IDEMPOTENCY_CONFLICT`. A distinct request for the already-current offer is a successful no-op. Expiration is applied on the next subscription read/change or capability check, and the resulting Free state is persisted.
 
 ## API
 
@@ -108,8 +87,7 @@ Change response example:
 }
 ```
 
-`ownedPlaylists` is informational; no plan quota is enforced. `emailVerified`
-is not part of subscription status.
+`ownedPlaylists` is informational; no plan quota is enforced. `emailVerified` is not part of subscription status.
 
 Change request:
 
@@ -120,33 +98,14 @@ Change request:
 }
 ```
 
-The successful response includes `mode: "demonstration"`,
-`paidActivation: false`, the selected offer, `effectiveAt`, `expiresAt`, and
-whether the request changed the plan. Unknown/unavailable offer IDs return
-`404 OFFER_NOT_FOUND`; malformed bodies return the shared `422` validation
-envelope; idempotency-key reuse with a different target returns `409
-IDEMPOTENCY_CONFLICT`. Missing offer configuration fails with
-`503 SUBSCRIPTION_UNAVAILABLE`.
+The successful response includes `mode: "demonstration"`, `paidActivation: false`, the selected offer, `effectiveAt`, `expiresAt`, and whether the request changed the plan. Unknown/unavailable offer IDs return `404 OFFER_NOT_FOUND`; malformed bodies return the shared `422` validation envelope; idempotency-key reuse with a different target returns `409 IDEMPOTENCY_CONFLICT`. Missing offer configuration fails with `503 SUBSCRIPTION_UNAVAILABLE`.
 
 ## Authorization and replay
 
-The Plus capability only participates in the existing server-side check for
-selecting and using the optional playlist `collaborators` edit policy. The
-private playlist's owner/invitation checks continue to control read access.
-The separate room-voting license remains required for invitee-only voting;
-Plus never supplies it.
+The Plus capability only participates in the existing server-side check for selecting and using the optional playlist `collaborators` edit policy. The private playlist's owner/invitation checks continue to control read access. The separate room-voting license remains required for invitee-only voting; Plus never supplies it.
 
-Queued offline writes are reauthorized by the ordinary mutation route when
-replayed, using the current persisted offer and invitation state. A queued
-collaborator edit replayed after downgrade is rejected with `403 FORBIDDEN`
-and does not mutate the playlist. The existing offline contract limits queued
-writes to adding/removing known catalog songs; it does not add a separate
-offline entitlement API.
+Queued offline writes are reauthorized by the ordinary mutation route when replayed, using the current persisted offer and invitation state. A queued collaborator edit replayed after downgrade is rejected with `403 FORBIDDEN` and does not mutate the playlist. The existing offline contract limits queued writes to adding/removing known catalog songs; it does not add a separate offline entitlement API.
 
 ## Billing boundary
 
-No payment is taken or verified. The demo offer response deliberately has no
-price, amount, currency, tax, or billing-period fields. A demo switch is not
-proof of payment or paid activation. Real billing, provider-managed payment
-collection, signed webhooks, refunds, and production subscription operations
-remain out of scope and require separate approval.
+No payment is taken or verified. The demo offer response deliberately has no price, amount, currency, tax, or billing-period fields. A demo switch is not proof of payment or paid activation. Real billing, provider-managed payment collection, signed webhooks, refunds, and production subscription operations remain out of scope and require separate approval.

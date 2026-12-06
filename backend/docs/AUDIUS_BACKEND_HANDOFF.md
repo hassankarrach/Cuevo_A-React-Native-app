@@ -48,10 +48,7 @@ Content-Type: application/json
 }
 ```
 
-On a stream start failure, use `"result": "failed"` and a sanitized code such
-as `"AUDIO_UNAVAILABLE"`; the backend accepts any non-empty code matching the
-documented 80-character pattern and does not enumerate provider-specific codes.
-Completion uses `POST /api/v1/rooms/{roomId}/playback/complete`:
+On a stream start failure, use `"result": "failed"` and a sanitized code such as `"AUDIO_UNAVAILABLE"`; the backend accepts any non-empty code matching the documented 80-character pattern and does not enumerate provider-specific codes. Completion uses `POST /api/v1/rooms/{roomId}/playback/complete`:
 
 ```json
 {
@@ -62,24 +59,13 @@ Completion uses `POST /api/v1/rooms/{roomId}/playback/complete`:
 }
 ```
 
-Use the latest room revision from the current snapshot/queue; the values above
-are illustrative. The backend contract and endpoints did not change for this
-fixture.
+Use the latest room revision from the current snapshot/queue; the values above are illustrative. The backend contract and endpoints did not change for this fixture.
 
 ## Backend implementation status (2026-12-03)
 
-The fixture, catalog source mappings and F10 integration tests are implemented.
-Backend tests verify fixture idempotency, song search/detail, queue mapping,
-host acknowledgement, completion advancement, duplicate completion and stale
-completion. This checkout does not contain the mobile app or a physical Android
-device. Therefore the client streaming integration, real queue audio on a
-physical phone, playlist editing during playback, and Android acceptance are
-still outstanding; backend tests do not claim those checks.
+The fixture, catalog source mappings and F10 integration tests are implemented. Backend tests verify fixture idempotency, song search/detail, queue mapping, host acknowledgement, completion advancement, duplicate completion and stale completion. This checkout does not contain the mobile app or a physical Android device. Therefore the client streaming integration, real queue audio on a physical phone, playlist editing during playback, and Android acceptance are still outstanding; backend tests do not claim those checks.
 
-Verification ran on Python 3.12.16 against an isolated PostgreSQL 16 Compose
-project bound to `127.0.0.1:55434`; the test harness was pinned to
-`cuevo_test`. `pg_isready -U cuevo -d cuevo_test` reported that PostgreSQL was
-accepting connections.
+Verification ran on Python 3.12.16 against an isolated PostgreSQL 16 Compose project bound to `127.0.0.1:55434`; the test harness was pinned to `cuevo_test`. `pg_isready -U cuevo -d cuevo_test` reported that PostgreSQL was accepting connections.
 
 ```text
 python -m pytest -q tests/test_catalog_importer.py tests/test_catalog_integration.py tests/test_queue_voting_integration.py
@@ -89,16 +75,11 @@ python -m pytest
 186 passed, 1 warning in 61.49s
 ```
 
-The warning is an upstream Starlette deprecation for AnyIO's
-`BlockingPortal` alias. No Audius schema migration or playback API change was
-needed.
+The warning is an upstream Starlette deprecation for AnyIO's `BlockingPortal` alias. No Audius schema migration or playback API change was needed.
 
 ## Backend response
 
-Run `python -m app.dev_seed` from `backend/` after following the
-[local development seed instructions](./development-demo.md). It requires
-`ENVIRONMENT=development` and a loopback PostgreSQL host with database name
-`cuevo_dev`; it is never run at startup or in tests.
+Run `python -m app.dev_seed` from `backend/` after following the [local development seed instructions](./development-demo.md). It requires `ENVIRONMENT=development` and a loopback PostgreSQL host with database name `cuevo_dev`; it is never run at startup or in tests.
 
 | Track | Artist | Audius ID | Cuevo song UUID |
 |---|---|---|---|
@@ -106,12 +87,7 @@ Run `python -m app.dev_seed` from `backend/` after following the
 | Golden Falcon | Mike Shinoda | `z2Jgq` | `c1174071-5e0d-537d-9fa7-7b807d7be845` |
 | Unchained [electronic beat instrumental] | HOMON MUSIC | `ZGYRq` | `2daa1b8c-07dd-5038-8c57-57e2240a565b` |
 
-The existing catalog, queue and F10 playback API contracts are unchanged.
-Song response shape and acknowledgement/completion request examples are
-above. Failure acknowledgements require a sanitized code matching
-`^[A-Za-z0-9._-]{1,80}$`; the API does not have a fixed provider-code enum.
-Backend test results are recorded below. Real queue playback and playlist
-editing during audio playback still require joint mobile/device acceptance.
+The existing catalog, queue and F10 playback API contracts are unchanged. Song response shape and acknowledgement/completion request examples are above. Failure acknowledgements require a sanitized code matching `^[A-Za-z0-9._-]{1,80}$`; the API does not have a fixed provider-code enum. Backend test results are recorded below. Real queue playback and playlist editing during audio playback still require joint mobile/device acceptance.
 
 ## Joint acceptance
 

@@ -40,7 +40,7 @@ Mac setup is complete; the current UI has been previewed in Expo Go on the iPhon
 - [Original project request](backend/docs/message.txt)
 - [Song catalog and metadata provenance](backend/data/SONG_CATALOG.md)
 - [Backend API contract](backend/docs/api-contract.md)
-- [Profile and friendship backend contract](backend/docs/profile-and-friendship.md)
+- [Profile, friendship and privacy-filtered search contract](backend/docs/profile-and-friendship.md)
 - [In-app notification API contract](backend/docs/notifications.md)
 - [Playlist and realtime API contract](backend/docs/playlists.md)
 - [Room lifecycle and access contract](backend/docs/rooms.md)
@@ -60,6 +60,8 @@ Only the Audius entries have streams for the room player. The guarded demo seed 
 and representative rooms and playlists. See the [catalog documentation](backend/data/SONG_CATALOG.md)
 and the [Audius backend handoff](backend/docs/AUDIUS_BACKEND_HANDOFF.md).
 
+Authenticated users can search profiles by username or display name. New profiles default to public. See the [profile and friendship contract](backend/docs/profile-and-friendship.md) for search visibility and returned fields.
+
 ## Checks
 
 Run inside `mobile/`:
@@ -76,8 +78,6 @@ Backend verification (from `backend/`):
 python -m pytest
 ```
 
-The backend tests require the isolated PostgreSQL `cuevo_test` database; see
-the [backend setup guide](backend/README.md) for the documented port override
-and migration procedure.
+The backend tests require the isolated PostgreSQL `cuevo_test` database; see the [backend setup guide](backend/README.md) for the documented port override and migration procedure.
 
 See the [session handoff](doc/SESSION_HANDOFF.md) for verified flows and remaining device checks.

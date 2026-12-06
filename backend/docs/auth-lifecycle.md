@@ -1,8 +1,6 @@
 # Email/password account lifecycle
 
-The implemented account API is under `/api/v1`. It is independent of the
-mobile mock flow. The backend is authoritative for email verification and
-session validity. JSON fields use camelCase and timestamps are UTC RFC 3339.
+The implemented account API is under `/api/v1`. It is independent of the mobile mock flow. The backend is authoritative for email verification and session validity. JSON fields use camelCase and timestamps are UTC RFC 3339.
 
 ## Approved policy
 
@@ -20,57 +18,25 @@ session validity. JSON fields use camelCase and timestamps are UTC RFC 3339.
 | Duplicate registration | `409 EMAIL_ALREADY_USED` |
 | Unverified login | Correct credentials for an unverified account receive `403 EMAIL_NOT_VERIFIED`; no session is issued |
 
-`AUTH_SECRET_KEY` must be a private random value of at least 32 characters. It
-keys challenge, bearer-token, and rate-limit digests. Do not log or commit it.
-Changing it invalidates issued challenges and tokens.
+`AUTH_SECRET_KEY` must be a private random value of at least 32 characters. It keys challenge, bearer-token, and rate-limit digests. Do not log or commit it. Changing it invalidates issued challenges and tokens.
 
 ## Browser access to the shared API
 
-The web client uses the same account, access token, refresh token, logout and
-resource authorization contracts as native clients. Protected HTTP requests
-continue to send `Authorization: Bearer <access-token>`; the backend does not
-add cookie authentication, CSRF tokens, or browser-based Google OAuth.
-Frontend owns in-memory access-token use and refresh-token storage. The
-backend's native Google Sign-In flow remains unsupported for browser OAuth.
+The web client uses the same account, access token, refresh token, logout and resource authorization contracts as native clients. Protected HTTP requests continue to send `Authorization: Bearer <access-token>`; the backend does not add cookie authentication, CSRF tokens, or browser-based Google OAuth. Frontend owns in-memory access-token use and refresh-token storage. The backend's native Google Sign-In flow remains unsupported for browser OAuth.
 
-Operators configure `HTTP_ALLOWED_ORIGINS` and
-`WEBSOCKET_ALLOWED_ORIGINS` as comma-separated, exact HTTP(S) origins. Empty
-or unset values allow no browser origins. Values cannot contain wildcards,
-paths, query strings, fragments, user info or credentials. Configure the
-confirmed local/evaluation origins in both settings before joint browser
-acceptance; do not infer an origin from the frontend preview. HTTP CORS does
-not enable credentials and is not authorization. Native requests without an
-`Origin` remain unaffected.
+Operators configure `HTTP_ALLOWED_ORIGINS` and `WEBSOCKET_ALLOWED_ORIGINS` as comma-separated, exact HTTP(S) origins. Empty or unset values allow no browser origins. Values cannot contain wildcards, paths, query strings, fragments, user info or credentials. Configure the confirmed local/evaluation origins in both settings before joint browser acceptance; do not infer an origin from the frontend preview. HTTP CORS does not enable credentials and is not authorization. Native requests without an `Origin` remain unaffected.
 
-For browser WebSockets, the browser sends its `Origin` during the upgrade and
-the server rejects origins not in `WEBSOCKET_ALLOWED_ORIGINS` with close code
-`4403`. Because browser WebSocket APIs cannot set an `Authorization` header,
-an allowlisted browser connection without that header sends this first text
-message after opening:
+For browser WebSockets, the browser sends its `Origin` during the upgrade and the server rejects origins not in `WEBSOCKET_ALLOWED_ORIGINS` with close code `4403`. Because browser WebSocket APIs cannot set an `Authorization` header, an allowlisted browser connection without that header sends this first text message after opening:
 
 ```json
 {"type":"auth","accessToken":"<existing-cuevo-access-token>"}
 ```
 
-The server accepts only that exact two-field shape, within 512 UTF-8 bytes and
-five seconds, and validates the same opaque bearer access token/session before
-resource lookup or sending any resource data. Invalid/expired/revoked
-credentials close with `4401`; inaccessible private resources close with
-`4404`. Native clients continue using the existing `Authorization` header
-handshake without a first message. Tokens are never accepted in query strings,
-and auth frames/credentials must not be logged.
+The server accepts only that exact two-field shape, within 512 UTF-8 bytes and five seconds, and validates the same opaque bearer access token/session before resource lookup or sending any resource data. Invalid/expired/revoked credentials close with `4401`; inaccessible private resources close with `4404`. Native clients continue using the existing `Authorization` header handshake without a first message. Tokens are never accepted in query strings, and auth frames/credentials must not be logged.
 
 ## Google native sign-in and account linking
 
-Google is the only supported social provider. The iOS app obtains a Google ID
-token through native Google Sign-In and sends it to the API over HTTPS; the
-backend verifies its signature with Google's published signing keys, issuer,
-expiry and `aud` against `GOOGLE_SERVER_CLIENT_ID`. If `azp` is present, it
-must match `GOOGLE_IOS_CLIENT_ID`. Verified tokens must contain a Google
-subject and a verified, valid email. The token subject—not email—is the
-external identity key. Client-supplied email, name, profile data or subject
-is never used as proof. Facebook and browser-based Google authentication are
-not supported.
+Google is the only supported social provider. The iOS app obtains a Google ID token through native Google Sign-In and sends it to the API over HTTPS; the backend verifies its signature with Google's published signing keys, issuer, expiry and `aud` against `GOOGLE_SERVER_CLIENT_ID`. If `azp` is present, it must match `GOOGLE_IOS_CLIENT_ID`. Verified tokens must contain a Google subject and a verified, valid email. The token subject—not email—is the external identity key. Client-supplied email, name, profile data or subject is never used as proof. Facebook and browser-based Google authentication are not supported.
 
 The client IDs are public OAuth identifiers, not secrets:
 
@@ -81,31 +47,18 @@ The client IDs are public OAuth identifiers, not secrets:
 | iOS bundle identifier | `com.cuevo.app` |
 | iOS URL scheme | `com.googleusercontent.apps.699911618982-o9n9v5s8t8ebcsuqi3s24du0hjgea6t8` |
 
-Set the two `GOOGLE_*_CLIENT_ID` variables in the backend environment. They
-are optional at startup; if either is missing, Google endpoints return
-`503 GOOGLE_AUTH_NOT_CONFIGURED`. No Web Client Secret is required or used.
-The Web OAuth client is the native ID-token audience only; it does not imply
-a browser client.
+Set the two `GOOGLE_*_CLIENT_ID` variables in the backend environment. They are optional at startup; if either is missing, Google endpoints return `503 GOOGLE_AUTH_NOT_CONFIGURED`. No Web Client Secret is required or used. The Web OAuth client is the native ID-token audience only; it does not imply a browser client.
 
 ### iOS SDK setup
 
-The current checkout has no iOS project or mobile source. When integrating in
-the native app:
+The current checkout has no iOS project or mobile source. When integrating in the native app:
 
-1. Configure the Google Sign-In iOS SDK with `GIDClientID` set to the iOS
-   Client ID and `GIDServerClientID` set to the backend Web Client ID.
-2. Set the app bundle identifier to `com.cuevo.app` and register the reversed
-   iOS Client ID as a URL scheme.
-3. Use the native Google Sign-In flow to obtain the ID token. Send only that
-   token to `POST /api/v1/auth/google` over HTTPS. Do not send profile fields
-   as identity evidence or store the token as a Cuevo session credential.
-4. Store the returned Cuevo access/refresh tokens using the app's approved
-   secure credential storage. Handle `ACCOUNT_LINK_REQUIRED` by asking the
-   user to authenticate using their existing Cuevo method, then explicitly
-   link Google.
+1. Configure the Google Sign-In iOS SDK with `GIDClientID` set to the iOS Client ID and `GIDServerClientID` set to the backend Web Client ID.
+2. Set the app bundle identifier to `com.cuevo.app` and register the reversed iOS Client ID as a URL scheme.
+3. Use the native Google Sign-In flow to obtain the ID token. Send only that token to `POST /api/v1/auth/google` over HTTPS. Do not send profile fields as identity evidence or store the token as a Cuevo session credential.
+4. Store the returned Cuevo access/refresh tokens using the app's approved secure credential storage. Handle `ACCOUNT_LINK_REQUIRED` by asking the user to authenticate using their existing Cuevo method, then explicitly link Google.
 
-Native SDK code, app plist/project edits and iOS build verification are not
-included because no native app project is present in this checkout.
+Native SDK code, app plist/project edits and iOS build verification are not included because no native app project is present in this checkout.
 
 ### Google authentication endpoints
 
@@ -117,13 +70,7 @@ included because no native app project is present in this checkout.
 }
 ```
 
-The example is a placeholder, not a valid token. On success the endpoint
-returns the existing `AuthTokensResponse` shape. If the Google `sub` is
-already linked, it signs in that Cuevo account. If it is new and its verified
-email is unused, the API creates an email-verified Cuevo account with a
-Google identity and no password. If that email already belongs to an account,
-the API neither creates a duplicate nor links automatically; it returns
-`409 ACCOUNT_LINK_REQUIRED`:
+The example is a placeholder, not a valid token. On success the endpoint returns the existing `AuthTokensResponse` shape. If the Google `sub` is already linked, it signs in that Cuevo account. If it is new and its verified email is unused, the API creates an email-verified Cuevo account with a Google identity and no password. If that email already belongs to an account, the API neither creates a duplicate nor links automatically; it returns `409 ACCOUNT_LINK_REQUIRED`:
 
 ```json
 {
@@ -139,8 +86,7 @@ the API neither creates a duplicate nor links automatically; it returns
 }
 ```
 
-After authenticating with the existing Cuevo method, an account with a
-password can explicitly link Google:
+After authenticating with the existing Cuevo method, an account with a password can explicitly link Google:
 
 `POST /api/v1/me/linked-accounts/google` (Bearer access token)
 
@@ -151,13 +97,7 @@ password can explicitly link Google:
 }
 ```
 
-Linking requires password reauthentication and a separately verified Google
-token. A Google identity owned by another Cuevo account returns
-`409 GOOGLE_IDENTITY_IN_USE`; an already-linked identity returns
-`409 GOOGLE_ALREADY_LINKED`. No merge occurs. Successful linking returns a
-rotated token pair in the existing auth response shape, revokes all other
-active sessions, and invalidates the previous access/refresh credentials for
-the current session.
+Linking requires password reauthentication and a separately verified Google token. A Google identity owned by another Cuevo account returns `409 GOOGLE_IDENTITY_IN_USE`; an already-linked identity returns `409 GOOGLE_ALREADY_LINKED`. No merge occurs. Successful linking returns a rotated token pair in the existing auth response shape, revokes all other active sessions, and invalidates the previous access/refresh credentials for the current session.
 
 `GET /api/v1/me/linked-accounts` (Bearer access token) returns:
 
@@ -168,8 +108,7 @@ the current session.
 }
 ```
 
-`POST /api/v1/me/linked-accounts/google/unlink` (Bearer access token) accepts
-exactly one reauthentication method:
+`POST /api/v1/me/linked-accounts/google/unlink` (Bearer access token) accepts exactly one reauthentication method:
 
 ```json
 {
@@ -185,22 +124,9 @@ or, when reauthenticating with the linked Google method:
 }
 ```
 
-Unlinking requires a remaining usable login method. A Google-only account
-receives `409 LAST_LOGIN_METHOD`; it must first establish another login
-method (for example, set a password through account recovery). ID-token
-reauthentication for unlinking requires a verified token issued within the
-previous five minutes. Successful unlinking deletes only the identity association, not the
-Cuevo account. It revokes other sessions and rotates the current session's
-access and refresh tokens. Invalid tokens return `401 INVALID_GOOGLE_TOKEN`;
-Google certificate/provider network failures return
-`503 GOOGLE_PROVIDER_UNAVAILABLE`. Google verification is mocked in automated
-tests; no live Google account or credential is needed.
+Unlinking requires a remaining usable login method. A Google-only account receives `409 LAST_LOGIN_METHOD`; it must first establish another login method (for example, set a password through account recovery). ID-token reauthentication for unlinking requires a verified token issued within the previous five minutes. Successful unlinking deletes only the identity association, not the Cuevo account. It revokes other sessions and rotates the current session's access and refresh tokens. Invalid tokens return `401 INVALID_GOOGLE_TOKEN`; Google certificate/provider network failures return `503 GOOGLE_PROVIDER_UNAVAILABLE`. Google verification is mocked in automated tests; no live Google account or credential is needed.
 
-Apply the Google identity schema with `alembic upgrade head`. Migration
-`0003_google_identity` adds the uniquely constrained `(provider, subject)`
-identity mapping and makes the password hash nullable for Google-only
-accounts. Keep the existing F01/F02 migration and database isolation
-procedures; test migrations only against the isolated test database.
+Apply the Google identity schema with `alembic upgrade head`. Migration `0003_google_identity` adds the uniquely constrained `(provider, subject)` identity mapping and makes the password hash nullable for Google-only accounts. Keep the existing F01/F02 migration and database isolation procedures; test migrations only against the isolated test database.
 
 Run just the Google auth tests from `backend/` with:
 
@@ -223,8 +149,7 @@ Run the complete backend suite with `python -m pytest`.
 }
 ```
 
-Returns `201 Created`. The generated code is sent by email; it is never in the
-HTTP response.
+Returns `201 Created`. The generated code is sent by email; it is never in the HTTP response.
 
 ```json
 {
@@ -243,8 +168,7 @@ HTTP response.
 }
 ```
 
-`expiresAt` and `resendAvailableAt` are server-calculated UTC timestamps.
-`POST /api/v1/auth/email/verify` accepts:
+`expiresAt` and `resendAvailableAt` are server-calculated UTC timestamps. `POST /api/v1/auth/email/verify` accepts:
 
 ```json
 {
@@ -254,15 +178,9 @@ HTTP response.
 }
 ```
 
-It returns the account state with `emailVerified: true`. Codes are purpose
-bound: a password-reset code cannot verify an email. Invalid, expired, replaced,
-consumed, and exhausted challenges cannot be used. The public codes are
-`CODE_INVALID`, `CODE_EXPIRED`, and `CODE_ALREADY_USED`; attempt exhaustion
-consumes the challenge.
+It returns the account state with `emailVerified: true`. Codes are purpose bound: a password-reset code cannot verify an email. Invalid, expired, replaced, consumed, and exhausted challenges cannot be used. The public codes are `CODE_INVALID`, `CODE_EXPIRED`, and `CODE_ALREADY_USED`; attempt exhaustion consumes the challenge.
 
-`POST /api/v1/auth/email/resend` accepts `{"email":"demo@cuevo.test"}` and
-returns the same generic `202 Accepted` shape and message whether or not an
-eligible account exists:
+`POST /api/v1/auth/email/resend` accepts `{"email":"demo@cuevo.test"}` and returns the same generic `202 Accepted` shape and message whether or not an eligible account exists:
 
 ```json
 {
@@ -274,31 +192,15 @@ eligible account exists:
 }
 ```
 
-For an eligible unverified account, these are the newly persisted replacement
-challenge's actual values, and the message is delivered asynchronously. For an
-unknown or already-verified address, the response contains an unpersisted,
-random challenge ID and equivalent relative timestamps. It contains no account
-object, masked email, or account-existence flag; the generated ID cannot be
-verified and no email is sent. Verification still requires the matching real
-email code and challenge ID.
+For an eligible unverified account, these are the newly persisted replacement challenge's actual values, and the message is delivered asynchronously. For an unknown or already-verified address, the response contains an unpersisted, random challenge ID and equivalent relative timestamps. It contains no account object, masked email, or account-existence flag; the generated ID cannot be verified and no email is sent. Verification still requires the matching real email code and challenge ID.
 
-A `429 RATE_LIMITED` response includes `Retry-After` seconds during cooldown or
-when the resend rate is exceeded. A successful resend invalidates the previous
-challenge; the email and response contain the replacement challenge ID and
-expiry. Delivery runs in a background task; failures are logged without
-message contents, and callers can retry after the resend window.
+A `429 RATE_LIMITED` response includes `Retry-After` seconds during cooldown or when the resend rate is exceeded. A successful resend invalidates the previous challenge; the email and response contain the replacement challenge ID and expiry. Delivery runs in a background task; failures are logged without message contents, and callers can retry after the resend window.
 
-For restart recovery, persist the pending email, `challengeId`, `expiresAt`,
-and `resendAvailableAt` on the client, but never persist the verification
-code. After a restart, continue verification using the saved email and
-challenge ID if the challenge has not expired. If pending state is missing or
-expired, ask for the email again and call resend; honor `Retry-After`. There is
-no email-based verification-status endpoint.
+For restart recovery, persist the pending email, `challengeId`, `expiresAt`, and `resendAvailableAt` on the client, but never persist the verification code. After a restart, continue verification using the saved email and challenge ID if the challenge has not expired. If pending state is missing or expired, ask for the email again and call resend; honor `Retry-After`. There is no email-based verification-status endpoint.
 
 ### Login, current account, renewal, and logout
 
-`POST /api/v1/auth/login` accepts `{"email":"demo@cuevo.test","password":"..."}`.
-It returns an opaque access token and a refresh token:
+`POST /api/v1/auth/login` accepts `{"email":"demo@cuevo.test","password":"..."}`. It returns an opaque access token and a refresh token:
 
 ```json
 {
@@ -318,30 +220,15 @@ It returns an opaque access token and a refresh token:
 }
 ```
 
-Send the access token as `Authorization: Bearer <accessToken>`.
-`GET /api/v1/me` returns the current account and its separate verification and
-profile-completion state. Profile completion is explicit: after email
-verification, save the required profile `displayName` and `username` through
-`PATCH /api/v1/me/profile`, then call
-`POST /api/v1/me/onboarding/profile-completed`. The completion route rejects
-an absent profile or missing required fields with `422 VALIDATION_ERROR`; it
-does not create profile data. It is idempotent and returns the updated account
-state. See the [profile setup sequence](./profile-and-friendship.md#profile-and-onboarding-sequence).
+Send the access token as `Authorization: Bearer <accessToken>`. `GET /api/v1/me` returns the current account and its separate verification and profile-completion state. Profile completion is explicit: after email verification, save the required profile `displayName` and `username` through `PATCH /api/v1/me/profile`, then call `POST /api/v1/me/onboarding/profile-completed`. The completion route rejects an absent profile or missing required fields with `422 VALIDATION_ERROR`; it does not create profile data. It is idempotent and returns the updated account state. See the [profile setup sequence](./profile-and-friendship.md#profile-and-onboarding-sequence).
 
-`POST /api/v1/auth/refresh` accepts `{"refreshToken":"<current-token>"}` and
-returns a new access/refresh pair. Each refresh token is one-use. Replaying a
-rotated token, including a concurrent request with that token, returns
-`401 SESSION_REVOKED` and revokes that session family. A lost refresh response
-therefore requires a new login; do not retry the old token.
+`POST /api/v1/auth/refresh` accepts `{"refreshToken":"<current-token>"}` and returns a new access/refresh pair. Each refresh token is one-use. Replaying a rotated token, including a concurrent request with that token, returns `401 SESSION_REVOKED` and revokes that session family. A lost refresh response therefore requires a new login; do not retry the old token.
 
-`POST /api/v1/auth/logout` requires a valid access bearer token, revokes that
-session, and returns `204 No Content`. Its access token and refresh family are
-then rejected.
+`POST /api/v1/auth/logout` requires a valid access bearer token, revokes that session, and returns `204 No Content`. Its access token and refresh family are then rejected.
 
 ### Password recovery and change
 
-`POST /api/v1/auth/password/reset/request` accepts `{"email":"demo@cuevo.test"}`
-and always returns the same `202 Accepted` body:
+`POST /api/v1/auth/password/reset/request` accepts `{"email":"demo@cuevo.test"}` and always returns the same `202 Accepted` body:
 
 ```json
 {
@@ -350,17 +237,9 @@ and always returns the same `202 Accepted` body:
 }
 ```
 
-No account, challenge ID, masked address, or timestamp is disclosed by this
-request. If an account exists, instructions are delivered asynchronously; the
-email contains the challenge ID and code. Delivery failures are logged using
-only the exception type (never the email or code), and the response remains
-non-enumerating. A user who does not receive a message can retry subject to the
-30-second cooldown and other rate limits.
+No account, challenge ID, masked address, or timestamp is disclosed by this request. If an account exists, instructions are delivered asynchronously; the email contains the challenge ID and code. Delivery failures are logged using only the exception type (never the email or code), and the response remains non-enumerating. A user who does not receive a message can retry subject to the 30-second cooldown and other rate limits.
 
-Registration sends its initial verification message synchronously and returns
-`503 SERVICE_UNAVAILABLE` if local SMTP delivery fails. The account and
-challenge remain persisted; after Mailpit is available, use the generic resend
-operation rather than registering the same address again.
+Registration sends its initial verification message synchronously and returns `503 SERVICE_UNAVAILABLE` if local SMTP delivery fails. The account and challenge remain persisted; after Mailpit is available, use the generic resend operation rather than registering the same address again.
 
 `POST /api/v1/auth/password/reset/confirm` accepts:
 
@@ -372,19 +251,13 @@ operation rather than registering the same address again.
 }
 ```
 
-It returns `{"changed":true}` and revokes every account session. The reset
-challenge is consumed after one successful use.
+It returns `{"changed":true}` and revokes every account session. The reset challenge is consumed after one successful use.
 
-`PUT /api/v1/me/password` requires a valid bearer token and accepts
-`{"currentPassword":"...","newPassword":"..."}`. It returns a rotated access
-and refresh pair, revokes other sessions, and invalidates the old access and
-refresh credentials for the current session.
+`PUT /api/v1/me/password` requires a valid bearer token and accepts `{"currentPassword":"...","newPassword":"..."}`. It returns a rotated access and refresh pair, revokes other sessions, and invalidates the old access and refresh credentials for the current session.
 
 ## Errors and limits
 
-Errors use F01's `{ "error": { "code", "message", "requestId", ... } }`
-envelope and `X-Request-ID`. Validation values and secrets are never returned.
-Authentication-specific codes are:
+Errors use F01's `{ "error": { "code", "message", "requestId", ... } }` envelope and `X-Request-ID`. Validation values and secrets are never returned. Authentication-specific codes are:
 
 | Status | Codes |
 |---|---|
@@ -396,9 +269,7 @@ Authentication-specific codes are:
 | 429 | `RATE_LIMITED` with `Retry-After` seconds |
 | 503 | `SERVICE_UNAVAILABLE` |
 
-Rate-limit buckets are stored in PostgreSQL so they apply across API workers.
-Subjects are keyed digests, not stored email addresses or tokens. The API uses
-the direct client peer address; it does not trust forwarded-IP headers.
+Rate-limit buckets are stored in PostgreSQL so they apply across API workers. Subjects are keyed digests, not stored email addresses or tokens. The API uses the direct client peer address; it does not trust forwarded-IP headers.
 
 | Operation | Production/default limit |
 |---|---|
@@ -412,66 +283,33 @@ the direct client peer address; it does not trust forwarded-IP headers.
 | Password change | 5 per account and 10 per peer IP per 15 minutes |
 | Google sign-in/link/unlink | 20 per peer IP for sign-in; 5 per account and 10 per peer IP for link/unlink per 15 minutes |
 
-Development and test environments may override the per-window request maxima
-using `AUTH_RATE_LIMIT_*` settings. Each value must be an integer from 1 to
-1000; windows and the separate five-failed-attempt challenge cap are fixed.
-The [safe local examples](../.env.example) raise request ceilings for
-simulator/test traffic. Production rejects non-default authentication rate
-limits and still refuses startup until a production email delivery adapter is
-approved. Production deployment is not ready.
+Development and test environments may override the per-window request maxima using `AUTH_RATE_LIMIT_*` settings. Each value must be an integer from 1 to 1000; windows and the separate five-failed-attempt challenge cap are fixed. The [safe local examples](../.env.example) raise request ceilings for simulator/test traffic. Production rejects non-default authentication rate limits and still refuses startup until a production email delivery adapter is approved. Production deployment is not ready.
 
-The setting suffixes correspond to the operation and subject in the table;
-for example, `AUTH_RATE_LIMIT_LOGIN_EMAIL_15M` controls the per-email login
-maximum. PostgreSQL-backed buckets, keyed subject digests, direct peer-IP
-identification, and `Retry-After` calculation are unchanged.
+The setting suffixes correspond to the operation and subject in the table; for example, `AUTH_RATE_LIMIT_LOGIN_EMAIL_15M` controls the per-email login maximum. PostgreSQL-backed buckets, keyed subject digests, direct peer-IP identification, and `Retry-After` calculation are unchanged.
 
 ## Local email and disposable auth demo
 
-For persistent local demo accounts that do not send verification email, use
-the [guarded development seed command](./development-demo.md). The following
-steps instead demonstrate registration and email verification through local
-Mailpit.
+For persistent local demo accounts that do not send verification email, use the [guarded development seed command](./development-demo.md). The following steps instead demonstrate registration and email verification through local Mailpit.
 
-1. In `backend/`, copy `.env.example` to the ignored `.env`. Replace
-   `AUTH_SECRET_KEY` with a locally generated value:
+1. In `backend/`, copy `.env.example` to the ignored `.env`. Replace `AUTH_SECRET_KEY` with a locally generated value:
 
    ```bash
    python -c 'import secrets; print(secrets.token_urlsafe(32))'
    ```
 
-   Keep the output only in the local `.env`; do not commit it.
-2. Start the isolated local database and Mailpit:
+Keep the output only in the local `.env`; do not commit it. 2. Start the isolated local database and Mailpit:
 
    ```bash
    docker compose up -d postgres mailpit
    ```
 
-   PostgreSQL is bound to `127.0.0.1:5432`; Mailpit SMTP is
-   `127.0.0.1:1025`, and its local inbox UI is `http://127.0.0.1:8025`.
-   If a port is already in use, set `POSTGRES_HOST_PORT`,
-   `MAILPIT_SMTP_HOST_PORT`, or `MAILPIT_UI_HOST_PORT` when starting Compose.
-   The Mailpit UI and SMTP listener are local development tools, not production
-   email delivery.
-3. Apply migrations and start the API:
+PostgreSQL is bound to `127.0.0.1:5432`; Mailpit SMTP is `127.0.0.1:1025`, and its local inbox UI is `http://127.0.0.1:8025`. If a port is already in use, set `POSTGRES_HOST_PORT`, `MAILPIT_SMTP_HOST_PORT`, or `MAILPIT_UI_HOST_PORT` when starting Compose. The Mailpit UI and SMTP listener are local development tools, not production email delivery. 3. Apply migrations and start the API:
 
    ```bash
    alembic upgrade head
    uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
    ```
-4. Repeat the documented requests using `demo@cuevo.test` and a throwaway local
-   password. Read the one-time code only in Mailpit, then call verify and
-   login. Use `/me`, refresh, and logout as above. For recovery, use reset
-   request, read the code in Mailpit, and submit reset confirmation.
-5. To repeat from a clean **local development database only**, run
-   `alembic downgrade 0001_initial` followed by `alembic upgrade head`, then
-   repeat with the same demo address. Never run this reset against shared or
-   production data. Codes are random on every request; there is no universal
-   preview code. Tests use an in-memory email adapter and inspect the captured
-   message without logging its active code.
+4. Repeat the documented requests using `demo@cuevo.test` and a throwaway local password. Read the one-time code only in Mailpit, then call verify and login. Use `/me`, refresh, and logout as above. For recovery, use reset request, read the code in Mailpit, and submit reset confirmation.
+5. To repeat from a clean **local development database only**, run `alembic downgrade 0001_initial` followed by `alembic upgrade head`, then repeat with the same demo address. Never run this reset against shared or production data. Codes are random on every request; there is no universal preview code. Tests use an in-memory email adapter and inspect the captured message without logging its active code.
 
-The application intentionally refuses `ENVIRONMENT=production` until a
-production email delivery adapter is separately approved and configured.
-Social-provider verification is implemented in this backend. Profile and
-friendship behavior is documented in the
-[profile/friendship contract](./profile-and-friendship.md); mobile credential
-storage remains a client responsibility.
+The application intentionally refuses `ENVIRONMENT=production` until a production email delivery adapter is separately approved and configured. Social-provider verification is implemented in this backend. Profile and friendship behavior is documented in the [profile/friendship contract](./profile-and-friendship.md); mobile credential storage remains a client responsibility.
