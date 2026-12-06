@@ -133,6 +133,7 @@ class PlaylistInvitationRespond(PlaylistModel):
 class PlaylistInvitationResponse(PlaylistModel):
     id: UUID
     playlist_id: UUID
+    playlist_revision: str
     invitee_account_id: UUID
     inviter_account_id: UUID
     status: Literal["pending", "accepted", "declined", "revoked"]

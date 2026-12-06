@@ -155,6 +155,7 @@ def room_response(
         id=room.id,
         name=room.name,
         description=room.description,
+        genre=room.genre,
         host_account_id=room.host_account_id,
         visibility=room.visibility,
         vote_eligibility=room.vote_eligibility,
@@ -359,6 +360,8 @@ def create_invitation_notification(
     invitee_account_id: UUID,
     inviter_account_id: UUID,
     room_id: UUID,
+    invitation_id: UUID,
+    invitation_status: str,
     event_id: UUID,
 ) -> None:
     create_notification(
@@ -368,6 +371,10 @@ def create_invitation_notification(
         kind="room_invitation",
         actor_account_id=inviter_account_id,
         destination=DestinationReference(type="room", id=room_id),
+        details={
+            "invitationId": str(invitation_id),
+            "invitationStatus": invitation_status,
+        },
     )
 
 
@@ -376,6 +383,7 @@ def list_visible_rooms(
     account_id: UUID,
     *,
     query: str | None,
+    genre: str | None,
     after_id: UUID | None,
     limit: int,
 ) -> tuple[list[Room], bool]:
@@ -395,6 +403,8 @@ def list_visible_rooms(
     if query:
         escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         statement = statement.where(Room.name.ilike(f"%{escaped}%", escape="\\"))
+    if genre is not None:
+        statement = statement.where(Room.genre == genre)
     if after_id is not None:
         statement = statement.where(Room.id > after_id)
     rows = list(

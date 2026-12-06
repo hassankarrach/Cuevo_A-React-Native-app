@@ -99,6 +99,7 @@ def _notification_response(db: Session, notification: Notification) -> Notificat
         kind=notification.kind,
         actor=actor,
         destination=destination,
+        details=notification.details,
         created_at=notification.created_at,
         read_at=notification.read_at,
     )

@@ -162,17 +162,52 @@ def test_playlist_public_private_visibility_invitation_acceptance_and_revoke(
         "/api/v1/playlists/invitations", headers=invitee_headers
     ).json()["items"]
     assert [item["id"] for item in incoming] == [invitation_id]
+    assert incoming[0]["playlistRevision"] == "2"
+    invitation_notification = client.get(
+        "/api/v1/notifications", headers=invitee_headers
+    ).json()["items"][0]
+    assert invitation_notification["kind"] == "playlist_invitation"
+    assert invitation_notification["destination"] == {
+        "type": "playlist",
+        "id": playlist_id,
+    }
+    assert invitation_notification["details"] == {
+        "invitationId": invitation_id,
+        "invitationStatus": "pending",
+    }
+    outgoing = client.get(
+        f"/api/v1/playlists/{playlist_id}/invitations",
+        headers=owner_headers,
+    )
+    assert outgoing.status_code == 200
+    assert outgoing.json()["items"][0]["id"] == invitation_id
+    assert outgoing.json()["items"][0]["inviteeAccountId"] == str(invitee_id)
+    assert outgoing.json()["items"][0]["playlistRevision"] == "2"
+    assert client.get(
+        f"/api/v1/playlists/{playlist_id}/invitations",
+        headers=invitee_headers,
+    ).status_code == 404
 
     accepted = client.post(
         f"/api/v1/playlists/invitations/{invitation_id}/respond",
         headers=invitee_headers,
         json={
-            "expectedRevision": "2",
+            "expectedRevision": incoming[0]["playlistRevision"],
             "operationId": str(uuid4()),
             "response": "accepted",
         },
     )
     assert accepted.status_code == 200, accepted.text
+    owner_notifications = client.get(
+        "/api/v1/notifications", headers=owner_headers
+    ).json()["items"]
+    accepted_notification = next(
+        item
+        for item in owner_notifications
+        if item["details"]
+        and item["details"].get("invitationId") == invitation_id
+    )
+    assert accepted_notification["details"]["invitationStatus"] == "accepted"
     snapshot = client.get(
         f"/api/v1/playlists/{playlist_id}", headers=invitee_headers
     )
@@ -189,6 +224,15 @@ def test_playlist_public_private_visibility_invitation_acceptance_and_revoke(
     )
     assert revoked.status_code == 200, revoked.text
     assert revoked.json()["status"] == "revoked"
+    revoked_notification = next(
+        item
+        for item in client.get(
+            "/api/v1/notifications", headers=invitee_headers
+        ).json()["items"]
+        if item["details"]
+        and item["details"].get("invitationId") == invitation_id
+    )
+    assert revoked_notification["details"]["invitationStatus"] == "revoked"
     revoke_retry = client.request(
         "DELETE",
         f"/api/v1/playlists/{playlist_id}/invitations/{invitation_id}",

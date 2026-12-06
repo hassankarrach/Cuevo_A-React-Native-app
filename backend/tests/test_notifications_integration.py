@@ -386,8 +386,10 @@ def test_room_and_playlist_destinations_expose_only_typed_references(notificatio
         "kind",
         "actor",
         "destination",
+        "details",
         "createdAt",
         "readAt",
     }
+    assert response.json()["details"] is None
     assert "title" not in response.json()
     assert "message" not in response.json()

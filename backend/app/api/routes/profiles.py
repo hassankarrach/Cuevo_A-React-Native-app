@@ -14,6 +14,7 @@ from app.api.errors import APIError, FieldError
 from app.auth.dependencies import Principal, current_principal
 from app.auth.models import Account
 from app.db.session import get_db
+from app.notifications.service import DestinationReference, create_notification
 from app.profiles.models import Friendship, Profile, ProfileAvatar
 from app.profiles.schemas import (
     AvatarResponse,
@@ -105,6 +106,16 @@ def _profile_response(
     profile: Profile,
 ) -> ProfileResponse:
     relationship_status = _relationship_status(db, viewer_id, profile.account_id)
+    account = db.get(Account, profile.account_id)
+    now = datetime.now(UTC)
+    is_plus = (
+        account is not None
+        and account.subscription_plan_id == "plus"
+        and (
+            account.subscription_expires_at is None
+            or account.subscription_expires_at > now
+        )
+    )
     is_owner = relationship_status == "self"
     can_read_avatar = _can_read_avatar(db, viewer_id, profile)
     can_view_private_fields = (
@@ -116,6 +127,8 @@ def _profile_response(
         "account_id": profile.account_id,
         "display_name": profile.display_name,
         "username": profile.username,
+        "is_verified": profile.is_verified,
+        "is_plus": is_plus,
         "privacy": profile.privacy,
         "relationship_status": relationship_status,
         "avatar_url": (
@@ -679,13 +692,30 @@ def create_friend_request(
         )
         db.add(relationship)
         db.flush()
+        create_notification(
+            db,
+            recipient_account_id=other_id,
+            producer_event_id=relationship.id,
+            kind="friend_request",
+            actor_account_id=viewer_id,
+            destination=DestinationReference("profile", viewer_id),
+        )
     elif relationship.status == "friends":
         raise APIError(409, "ALREADY_FRIENDS", "These accounts are already friends.")
     elif relationship.requester_account_id == viewer_id:
         raise APIError(409, "FRIEND_REQUEST_EXISTS", "A request is already pending.")
     else:
+        original_requester_id = relationship.requester_account_id
         relationship.status = "friends"
         relationship.accepted_at = now
+        create_notification(
+            db,
+            recipient_account_id=original_requester_id,
+            producer_event_id=relationship.id,
+            kind="friend_accepted",
+            actor_account_id=viewer_id,
+            destination=DestinationReference("profile", viewer_id),
+        )
     return FriendRequestResponse(
         id=relationship.id,
         account_id=other_id,
@@ -721,6 +751,14 @@ def _respond_to_request(
         relationship.status = "friends"
         relationship.accepted_at = datetime.now(UTC)
         result_status = "friends"
+        create_notification(
+            db,
+            recipient_account_id=relationship.requester_account_id,
+            producer_event_id=relationship.id,
+            kind="friend_accepted",
+            actor_account_id=viewer_id,
+            destination=DestinationReference("profile", viewer_id),
+        )
     else:
         db.delete(relationship)
         result_status = "none"

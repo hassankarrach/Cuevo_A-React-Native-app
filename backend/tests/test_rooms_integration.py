@@ -193,6 +193,115 @@ def test_public_discovery_visitor_join_leave_and_host_permissions(room_api) -> N
     assert unauthorized_update.status_code == 403
 
 
+def test_room_genre_catalog_filter_and_room_activity_history(room_api) -> None:
+    client, delivery, _engine, _app = room_api
+    host_id, host_headers = _create_user(
+        client, delivery, "room-genre-host@example.com"
+    )
+    guest_id, guest_headers = _create_user(
+        client, delivery, "room-genre-guest@example.com"
+    )
+    stranger_id, stranger_headers = _create_user(
+        client, delivery, "room-genre-stranger@example.com"
+    )
+
+    genres = client.get("/api/v1/rooms/genres", headers=host_headers)
+    assert genres.status_code == 200
+    assert genres.json()["items"]
+    genre = genres.json()["items"][0]
+
+    tagged = _create_room(
+        client,
+        host_headers,
+        name="Tagged room",
+        genre=genre,
+    )
+    untagged = _create_room(client, host_headers, name="Untagged room")
+    assert tagged["genre"] == genre
+    assert untagged["genre"] is None
+
+    filtered = client.get(
+        f"/api/v1/rooms?genre={genre}",
+        headers=guest_headers,
+    )
+    assert filtered.status_code == 200
+    assert [item["id"] for item in filtered.json()["items"]] == [tagged["id"]]
+    mapping = client.post(
+        f"/api/v1/rooms/{tagged['id']}/discovery",
+        headers=host_headers,
+    )
+    assert mapping.status_code == 200
+    discovered = client.get(
+        f"/api/v1/rooms/discovery/{mapping.json()['identifier']}",
+        headers=guest_headers,
+    )
+    assert discovered.status_code == 200
+    assert discovered.json()["genre"] == genre
+    invalid_genre = client.post(
+        "/api/v1/rooms",
+        headers=host_headers,
+        json={
+            "name": "Invalid genre room",
+            "genre": "not-in-the-catalog",
+            "operationId": str(uuid4()),
+        },
+    )
+    assert invalid_genre.status_code == 422
+    assert invalid_genre.json()["error"]["code"] == "INVALID_ROOM_GENRE"
+
+    joined = client.post(
+        f"/api/v1/rooms/{tagged['id']}/join",
+        headers=guest_headers,
+        json={"expectedRevision": tagged["revision"], "operationId": str(uuid4())},
+    )
+    assert joined.status_code == 200
+    updated = client.patch(
+        f"/api/v1/rooms/{tagged['id']}",
+        headers=host_headers,
+        json={
+            "expectedRevision": joined.json()["revision"],
+            "operationId": str(uuid4()),
+            "description": "Updated description",
+        },
+    )
+    assert updated.status_code == 200
+
+    first_page = client.get(
+        f"/api/v1/rooms/{tagged['id']}/activity?limit=2",
+        headers=guest_headers,
+    )
+    assert first_page.status_code == 200
+    first = first_page.json()
+    assert [event["type"] for event in first["items"]] == [
+        "room.updated",
+        "room.member.joined",
+    ]
+    assert first["items"][0]["actorAccountId"] == str(host_id)
+    assert first["nextCursor"] is not None
+    second_page = client.get(
+        f"/api/v1/rooms/{tagged['id']}/activity?beforeRevision={first['nextCursor']}",
+        headers=guest_headers,
+    )
+    assert second_page.status_code == 200
+    assert [event["type"] for event in second_page.json()["items"]] == [
+        "room.created"
+    ]
+    assert second_page.json()["items"][0]["actorAccountId"] == str(host_id)
+
+    private_room = _create_room(
+        client,
+        host_headers,
+        name="Private history",
+        visibility="private",
+    )
+    denied = client.get(
+        f"/api/v1/rooms/{private_room['id']}/activity",
+        headers=stranger_headers,
+    )
+    assert stranger_id != guest_id
+    assert denied.status_code == 404
+
+
 def test_private_room_invite_access_search_counts_and_revocation(room_api) -> None:
     client, delivery, _engine, _app = room_api
     host_id, host_headers = _create_user(
@@ -223,15 +332,50 @@ def test_private_room_invite_access_search_counts_and_revocation(room_api) -> No
     assert private_search.json()["items"] == []
 
     invitation = _invitation(client, room_id, host_headers, invitee_id, "1")
+    outgoing = client.get(
+        f"/api/v1/rooms/{room_id}/invitations",
+        headers=host_headers,
+    )
+    assert outgoing.status_code == 200
+    assert outgoing.json()["items"][0]["id"] == invitation["id"]
+    assert outgoing.json()["items"][0]["inviteeAccountId"] == str(invitee_id)
+    assert client.get(
+        f"/api/v1/rooms/{room_id}/invitations",
+        headers=invitee_headers,
+    ).status_code == 404
+    assert client.get(
+        f"/api/v1/rooms/{room_id}/invitations",
+        headers=stranger_headers,
+    ).status_code == 404
     pending = client.get(f"/api/v1/rooms/{room_id}", headers=invitee_headers)
     assert pending.status_code == 404
     assert client.get("/api/v1/rooms/invitations", headers=invitee_headers).json()[
         "items"
     ][0]["id"] == invitation["id"]
+    invitee_notifications = client.get(
+        "/api/v1/notifications", headers=invitee_headers
+    ).json()["items"]
+    invitation_notification = next(
+        item
+        for item in invitee_notifications
+        if item["details"]
+        and item["details"].get("invitationId") == invitation["id"]
+    )
+    assert invitation_notification["details"]["invitationStatus"] == "pending"
     assert _respond(client, invitation["id"], stranger_headers).status_code == 404
 
     accepted = _respond(client, invitation["id"], invitee_headers)
     assert accepted.status_code == 200, accepted.text
+    host_notifications = client.get(
+        "/api/v1/notifications", headers=host_headers
+    ).json()["items"]
+    accepted_notification = next(
+        item
+        for item in host_notifications
+        if item["details"]
+        and item["details"].get("invitationId") == invitation["id"]
+    )
+    assert accepted_notification["details"]["invitationStatus"] == "accepted"
     invitee_room = client.get(f"/api/v1/rooms/{room_id}", headers=invitee_headers)
     assert invitee_room.status_code == 200
     assert invitee_room.json()["viewerRole"] == "visitor"
@@ -262,6 +406,40 @@ def test_private_room_invite_access_search_counts_and_revocation(room_api) -> No
     assert client.get(f"/api/v1/rooms/{room_id}", headers=stranger_headers).status_code == 404
     assert UUID(revoked.json()["inviteeAccountId"]) == invitee_id
     assert UUID(revoked.json()["inviterAccountId"]) == host_id
+    revoked_notification = next(
+        item
+        for item in client.get(
+            "/api/v1/notifications", headers=invitee_headers
+        ).json()["items"]
+        if item["details"]
+        and item["details"].get("invitationId") == invitation["id"]
+    )
+    assert revoked_notification["details"]["invitationStatus"] == "revoked"
+
+    current_room = client.get(f"/api/v1/rooms/{room_id}", headers=host_headers)
+    declined_invitation = _invitation(
+        client,
+        room_id,
+        host_headers,
+        stranger_id,
+        current_room.json()["revision"],
+    )
+    declined = _respond(
+        client,
+        declined_invitation["id"],
+        stranger_headers,
+        "declined",
+    )
+    assert declined.status_code == 200
+    decline_notification = next(
+        item
+        for item in client.get(
+            "/api/v1/notifications", headers=host_headers
+        ).json()["items"]
+        if item["details"]
+        and item["details"].get("invitationId") == declined_invitation["id"]
+    )
+    assert decline_notification["details"]["invitationStatus"] == "declined"
 
     transitioning = _create_room(
         client, host_headers, name="Visibility transition"
@@ -531,6 +709,7 @@ def test_room_discovery_host_controls_access_and_lifecycle(room_api) -> None:
         "roomId": public_room["id"],
         "name": "Public discovery room",
         "description": "Live room metadata",
+        "genre": None,
         "visibility": "public",
         "status": "active",
     }
@@ -619,6 +798,7 @@ def test_room_discovery_host_controls_access_and_lifecycle(room_api) -> None:
         "roomId",
         "name",
         "description",
+        "genre",
         "visibility",
         "status",
     }

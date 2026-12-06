@@ -251,6 +251,23 @@ def test_audius_catalog_mapping_flows_through_queue_and_idempotent_playback(
     assert retried.json()["revision"] == complete.json()["revision"]
     assert retried.json()["currentEntryId"] == complete.json()["currentEntryId"]
 
+    activity = client.get(
+        f"/api/v1/rooms/{room_id}/activity?limit=50",
+        headers=host_headers,
+    )
+    assert activity.status_code == 200
+    activity_items = activity.json()["items"]
+    assert [
+        item["payload"]["activity"]
+        for item in activity_items
+        if item["type"] == "room.queue.updated"
+    ] == ["song_suggested", "song_suggested"]
+    assert any(
+        item["type"] == "room.playback.updated"
+        and item["payload"]["status"] == "playing"
+        for item in activity_items
+    )
+
     stale = _playback_command(
         client,
         room_id,

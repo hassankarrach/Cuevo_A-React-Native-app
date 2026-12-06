@@ -1,16 +1,19 @@
 from io import BytesIO
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth.email import InMemoryEmailDelivery
+from app.auth.models import Account
 from app.core.config import get_settings
 from app.db.base import Base
 from app.db.session import get_db_engine
 from app.main import create_app
-from app.profiles.models import ProfileAvatar
+from app.profiles.models import Profile, ProfileAvatar
 
 
 MAX_AVATAR_BYTES = 2 * 1024 * 1024
@@ -288,6 +291,109 @@ def test_friendship_request_lifecycle_crossed_requests_and_authorization(profile
     ).json()["status"] == "friends"
 
 
+def test_friend_request_and_acceptance_notifications(profile_api) -> None:
+    client, delivery = profile_api
+    alice_id, alice_headers = _create_user(
+        client, delivery, "friend-notification-alice@example.com"
+    )
+    bob_id, bob_headers = _create_user(
+        client, delivery, "friend-notification-bob@example.com"
+    )
+    carol_id, carol_headers = _create_user(
+        client, delivery, "friend-notification-carol@example.com"
+    )
+    for account_id, headers, username in (
+        (alice_id, alice_headers, "friend_notice_alice"),
+        (bob_id, bob_headers, "friend_notice_bob"),
+        (carol_id, carol_headers, "friend_notice_carol"),
+    ):
+        profile = client.patch(
+            "/api/v1/me/profile",
+            headers=headers,
+            json={
+                "displayName": username.replace("_", " ").title(),
+                "username": username,
+            },
+        )
+        assert profile.status_code == 200, profile.text
+        assert profile.json()["accountId"] == str(account_id)
+
+    before = client.get(
+        "/api/v1/notifications/unread-count", headers=bob_headers
+    ).json()["unreadCount"]
+    sent = client.post(
+        "/api/v1/friend-requests",
+        headers=alice_headers,
+        json={"targetAccountId": str(bob_id)},
+    )
+    assert sent.status_code == 201
+    inbox = client.get(
+        "/api/v1/notifications", headers=bob_headers, params={"status": "unread"}
+    ).json()["items"]
+    assert len(inbox) == 1
+    assert inbox[0]["kind"] == "friend_request"
+    assert inbox[0]["actor"]["accountId"] == str(alice_id)
+    assert inbox[0]["destination"] == {"type": "profile", "id": str(alice_id)}
+    assert (
+        client.get(
+            "/api/v1/notifications/unread-count", headers=bob_headers
+        ).json()["unreadCount"]
+        == before + 1
+    )
+
+    duplicate = client.post(
+        "/api/v1/friend-requests",
+        headers=alice_headers,
+        json={"targetAccountId": str(bob_id)},
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["error"]["code"] == "FRIEND_REQUEST_EXISTS"
+    assert len(
+        client.get(
+            "/api/v1/notifications",
+            headers=bob_headers,
+            params={"status": "unread"},
+        ).json()["items"]
+    ) == 1
+
+    accepted = client.post(
+        f"/api/v1/friend-requests/{sent.json()['id']}/accept",
+        headers=bob_headers,
+    )
+    assert accepted.status_code == 200
+    alice_inbox = client.get(
+        "/api/v1/notifications",
+        headers=alice_headers,
+        params={"status": "unread"},
+    ).json()["items"]
+    assert len(alice_inbox) == 1
+    assert alice_inbox[0]["kind"] == "friend_accepted"
+    assert alice_inbox[0]["actor"]["accountId"] == str(bob_id)
+    assert alice_inbox[0]["destination"] == {"type": "profile", "id": str(bob_id)}
+
+    crossed_first = client.post(
+        "/api/v1/friend-requests",
+        headers=carol_headers,
+        json={"targetAccountId": str(alice_id)},
+    )
+    assert crossed_first.status_code == 201
+    crossed = client.post(
+        "/api/v1/friend-requests",
+        headers=alice_headers,
+        json={"targetAccountId": str(carol_id)},
+    )
+    assert crossed.status_code == 201
+    assert crossed.json()["status"] == "friends"
+    carol_inbox = client.get(
+        "/api/v1/notifications",
+        headers=carol_headers,
+        params={"status": "unread"},
+    ).json()["items"]
+    assert len(carol_inbox) == 1
+    assert carol_inbox[0]["kind"] == "friend_accepted"
+    assert carol_inbox[0]["actor"]["accountId"] == str(alice_id)
+
+
 def test_profile_inputs_are_validated_and_actor_ids_are_never_client_controlled(
     profile_api,
 ) -> None:
@@ -424,6 +530,58 @@ def test_profile_completion_requires_saved_profile_and_is_idempotent(profile_api
     assert client.get("/api/v1/me/profile", headers=headers).json()["username"] == (
         "onboarding_user"
     )
+
+
+def test_profile_badges_are_independent_and_plus_expiration_is_enforced(
+    profile_api,
+) -> None:
+    client, delivery = profile_api
+    account_id, headers = _create_user(
+        client, delivery, "profile-badges@example.com"
+    )
+    saved = client.patch(
+        "/api/v1/me/profile",
+        headers=headers,
+        json={"displayName": "Badge User", "username": "badge_user"},
+    )
+    assert saved.status_code == 200, saved.text
+    default_badges = client.get("/api/v1/me/profile", headers=headers).json()
+    assert default_badges["isVerified"] is False
+    assert default_badges["isPlus"] is False
+
+    with Session(get_db_engine()) as db:
+        account = db.get(Account, account_id)
+        assert account is not None
+        account.subscription_plan_id = "plus"
+        account.subscription_expires_at = datetime.now(UTC) + timedelta(days=1)
+        db.commit()
+
+    plus_only = client.get("/api/v1/me/profile", headers=headers)
+    assert plus_only.status_code == 200
+    assert plus_only.json()["isVerified"] is False
+    assert plus_only.json()["isPlus"] is True
+
+    with Session(get_db_engine()) as db:
+        profile = db.scalar(select(Profile).where(Profile.account_id == account_id))
+        assert profile is not None
+        profile.is_verified = True
+        db.commit()
+
+    both = client.get("/api/v1/me/profile", headers=headers)
+    assert both.status_code == 200
+    assert both.json()["isVerified"] is True
+    assert both.json()["isPlus"] is True
+
+    with Session(get_db_engine()) as db:
+        account = db.get(Account, account_id)
+        assert account is not None
+        account.subscription_effective_at = datetime.now(UTC) - timedelta(days=2)
+        account.subscription_expires_at = datetime.now(UTC) - timedelta(days=1)
+        db.commit()
+    expired = client.get("/api/v1/me/profile", headers=headers)
+    assert expired.status_code == 200
+    assert expired.json()["isVerified"] is True
+    assert expired.json()["isPlus"] is False
 
 
 def test_avatar_upload_read_replace_and_delete_are_persistent(profile_api) -> None:

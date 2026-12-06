@@ -31,12 +31,27 @@ Page size is 1–50, defaults to 20, and uses a keyset cursor ordered by `create
     "type": "profile",
     "id": "b1c2d3e4-f5a6-4789-8012-3456789abcde"
   },
+  "details": null,
   "createdAt": "2026-11-27T14:00:00Z",
   "readAt": null
 }
 ```
 
 `kind` is a validated lowercase identifier, not a closed enum; consumers must gracefully handle unknown future kinds. Initial planned kinds include `friend_request`, `friend_accepted`, `room_invitation`, `playlist_invitation`, `playlist_updated`, and `room_activity`. Producers for friendship and room events are implemented with those resource features. Playlist invitation and invitation-state producers are implemented with F07.
+
+The optional `details` object carries only typed, non-secret producer metadata.
+Invitation notifications include `invitationId` and `invitationStatus`
+(`pending`, `accepted`, `declined`, or `revoked`) so a client can recover the
+specific invitation after restart. Clients should use that ID with the
+invitation inbox/response routes and must re-read current state before
+rendering an action; notification details do not grant access or guarantee
+that an invitation is still actionable. Legacy notifications return
+`"details": null`.
+
+Notifications are durable inbox records only. The backend does not request
+OS notification permission, register device tokens, or send push messages.
+The client may request OS permission independently, but it should not imply
+that a notification was pushed.
 
 Actor summaries include only the account ID, display name and username that the current profile contract makes visible to profile viewers. They exclude bio, location, genres, email, and arbitrary producer text. If the actor account or profile is gone, `actor` is `null`.
 

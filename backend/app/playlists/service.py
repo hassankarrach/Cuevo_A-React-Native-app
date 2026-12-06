@@ -217,10 +217,13 @@ def playlist_response(
 
 def invitation_response(
     invitation: PlaylistInvitation,
+    *,
+    playlist_revision: int,
 ) -> PlaylistInvitationResponse:
     return PlaylistInvitationResponse(
         id=invitation.id,
         playlist_id=invitation.playlist_id,
+        playlist_revision=str(playlist_revision),
         invitee_account_id=invitation.invitee_account_id,
         inviter_account_id=invitation.inviter_account_id,
         status=invitation.status,

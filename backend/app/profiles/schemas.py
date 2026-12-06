@@ -99,6 +99,8 @@ class ProfileResponse(ProfileModel):
     display_name: str
     username: str
     avatar_url: str | None = None
+    is_verified: bool
+    is_plus: bool
     privacy: Literal["public", "friends", "private"]
     relationship_status: Literal[
         "self",

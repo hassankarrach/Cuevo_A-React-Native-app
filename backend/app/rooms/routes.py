@@ -2,6 +2,7 @@ import asyncio
 import base64
 import binascii
 from datetime import UTC, datetime
+from functools import lru_cache
 from queue import Empty
 import re
 from typing import Annotated
@@ -26,6 +27,7 @@ from app.auth.models import Account, AuthSession
 from app.auth.rate_limits import RateLimit, client_ip, enforce_rate_limits
 from app.auth.security import keyed_digest, utc_now
 from app.auth.websocket import close_unauthenticated, receive_initial_access_token
+from app.catalog.importer import AUDIUS_DEMO_DATA_PATH, load_catalog
 from app.core.audit import log_websocket_connection
 from app.core.origins import parse_origin_allowlist, websocket_origin_allowed
 from app.catalog.models import Song
@@ -48,6 +50,7 @@ from app.rooms.schemas import (
     PlaybackMutation,
     PlaybackSeek,
     PlaybackSnapshot,
+    RoomActivityResponse,
     QueueMutation,
     QueueSnapshot,
     QueueSuggestionCreate,
@@ -64,6 +67,7 @@ from app.rooms.schemas import (
     RoomInvitationResponse,
     RoomJoinCodeRedeem,
     RoomJoinCodeResponse,
+    RoomGenreListResponse,
     RoomListResponse,
     RoomMutation,
     RoomResponse,
@@ -109,6 +113,43 @@ _CURSOR_PATTERN = re.compile(r"^[0-9a-f-]{36}$")
 _REVISION_PATTERN = re.compile(r"^[1-9][0-9]{0,17}$")
 _DISCOVERY_LOOKUP_ACCOUNT_LIMIT = 30
 _DISCOVERY_LOOKUP_IP_LIMIT = 120
+_ROOM_ACTIVITY_TYPES = frozenset(
+    {
+        "room.created",
+        "room.member.joined",
+        "room.member.left",
+        "room.invitation.updated",
+        "room.queue.updated",
+        "room.playback.updated",
+        "room.updated",
+        "room.ended",
+    }
+)
+
+
+@lru_cache(maxsize=1)
+def _room_genres() -> tuple[str, ...]:
+    records = [*load_catalog(), *load_catalog(AUDIUS_DEMO_DATA_PATH)]
+    return tuple(
+        sorted(
+            {name for record in records for _key, name in record.genres},
+            key=str.casefold,
+        )
+    )
+
+
+def _validated_room_genre(genre: str | None) -> str | None:
+    if genre is None:
+        return None
+    available = {value.casefold(): value for value in _room_genres()}
+    normalized = genre.strip().casefold()
+    if normalized not in available:
+        raise APIError(
+            422,
+            "INVALID_ROOM_GENRE",
+            "Choose a genre from the song catalog or leave it unset.",
+        )
+    return available[normalized]
 
 
 def _hub(request: Request) -> RoomEventHub:
@@ -135,7 +176,7 @@ def _discovery_mapping_response(
     )
 
 
-def _event_dict(event: RoomEvent) -> dict[str, object]:
+def _event_response(event: RoomEvent) -> RoomEventResponse:
     return RoomEventResponse(
         event_id=event.id,
         type=event.event_type,
@@ -143,8 +184,24 @@ def _event_dict(event: RoomEvent) -> dict[str, object]:
         revision=str(event.revision),
         occurred_at=event.occurred_at,
         operation_id=event.operation_id,
+        actor_account_id=event.actor_account_id,
         payload=event.payload,
-    ).model_dump(mode="json", by_alias=True)
+    )
+
+
+def _event_dict(event: RoomEvent) -> dict[str, object]:
+    response = _event_response(event)
+    legacy_payload = {
+        "room.created": {},
+        "room.queue.updated": {"change": "queue"},
+        "room.playback.updated": {"change": "playback"},
+        "room.updated": {"change": "room"},
+        "room.invitation.updated": {"change": "invitation"},
+    }.get(event.event_type, event.payload)
+    response.payload = legacy_payload
+    event_data = response.model_dump(mode="json", by_alias=True)
+    event_data.pop("actorAccountId", None)
+    return event_data
 
 
 def _emit_after_commit(
@@ -256,8 +313,11 @@ def create_room(
 ) -> RoomDetailResponse:
     host_id = principal.account.id
     db.scalar(select(Account).where(Account.id == host_id).with_for_update())
+    create_data = body.model_dump(mode="json", by_alias=True)
+    if body.genre is None:
+        create_data.pop("genre", None)
     fingerprint = request_fingerprint(
-        "room.create", body.model_dump(mode="json", by_alias=True)
+        "room.create", create_data
     )
     previous = db.scalar(
         select(Room).where(
@@ -285,6 +345,7 @@ def create_room(
         host_account_id=host_id,
         name=body.name,
         description=body.description,
+        genre=_validated_room_genre(body.genre),
         visibility=body.visibility,
         vote_eligibility=body.vote_eligibility,
         creation_operation_id=body.operation_id,
@@ -305,7 +366,7 @@ def create_room(
         event_type="room.created",
         actor_account_id=host_id,
         operation_id=body.operation_id,
-        payload={},
+        payload={"activity": "room_created"},
     )
     db.add(event)
     db.flush()
@@ -317,24 +378,39 @@ def create_room(
 @router.get("", response_model=RoomListResponse)
 def list_rooms(
     q: Annotated[str | None, Query(max_length=100)] = None,
+    genre: Annotated[str | None, Query(max_length=80)] = None,
     limit: Annotated[int, Query(ge=1, le=_PAGE_SIZE_MAX)] = _PAGE_SIZE_DEFAULT,
     cursor: Annotated[str | None, Query(max_length=256)] = None,
     principal: Principal = Depends(current_principal),
     db: Session = Depends(get_db),
 ) -> RoomListResponse:
     query = " ".join(q.split()).casefold() if q and q.strip() else None
-    after_id = _decode_cursor(cursor, query)
+    normalized_genre = _validated_room_genre(genre)
+    cursor_query = (
+        query
+        if normalized_genre is None
+        else f"{query or ''}\x1f{normalized_genre.casefold()}"
+    )
+    after_id = _decode_cursor(cursor, cursor_query)
     rows, has_more = list_visible_rooms(
         db,
         principal.account.id,
         query=query,
+        genre=normalized_genre,
         after_id=after_id,
         limit=limit,
     )
     return RoomListResponse(
         items=[room_response(db, room, principal.account.id) for room in rows],
-        next_cursor=_encode_cursor(rows[-1].id, query) if has_more else None,
+        next_cursor=_encode_cursor(rows[-1].id, cursor_query) if has_more else None,
     )
+
+
+@router.get("/genres", response_model=RoomGenreListResponse)
+def list_room_genres(
+    principal: Principal = Depends(current_principal),
+) -> RoomGenreListResponse:
+    return RoomGenreListResponse(items=list(_room_genres()))
 
 
 @router.post("/join-by-code", response_model=RoomCodeResponse)
@@ -428,6 +504,80 @@ def get_room_snapshot(
     return room_response(db, room, principal.account.id, detail=True)
 
 
+@router.get("/{roomId}/activity", response_model=RoomActivityResponse)
+def list_room_activity(
+    room_id: UUID = Path(alias="roomId"),
+    before_revision: int | None = Query(default=None, ge=1, alias="beforeRevision"),
+    limit: int = Query(default=20, ge=1, le=50),
+    principal: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
+) -> RoomActivityResponse:
+    room = require_room_read(db, room_id, principal.account.id)
+    items: list[RoomEventResponse] = []
+    cursor_revision = before_revision
+    has_more = False
+
+    while len(items) <= limit:
+        statement = (
+            select(RoomEvent)
+            .where(
+                RoomEvent.room_id == room.id,
+                RoomEvent.event_type.in_(_ROOM_ACTIVITY_TYPES),
+            )
+            .order_by(RoomEvent.revision.desc())
+            .limit(limit + 1)
+        )
+        if cursor_revision is not None:
+            statement = statement.where(RoomEvent.revision < cursor_revision)
+        batch = db.scalars(statement).all()
+        if not batch:
+            break
+        for event in batch:
+            cursor_revision = event.revision
+            if (
+                event.event_type == "room.queue.updated"
+                and event.payload.get("activity")
+                not in {"song_suggested", "song_suggestion_removed"}
+            ):
+                continue
+            items.append(_event_response(event))
+            if len(items) > limit:
+                has_more = True
+                break
+        if has_more or len(batch) < limit + 1:
+            break
+
+    page = items[:limit]
+    return RoomActivityResponse(
+        items=page,
+        next_cursor=str(page[-1].revision) if has_more and page else None,
+    )
+
+
+@router.get(
+    "/{roomId}/invitations",
+    response_model=RoomInvitationListResponse,
+)
+def list_outgoing_room_invitations(
+    room_id: UUID = Path(alias="roomId"),
+    principal: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
+) -> RoomInvitationListResponse:
+    room = require_active_room(db, room_id, principal.account.id)
+    if room.host_account_id != principal.account.id:
+        raise APIError(403, "FORBIDDEN", "Only the room host may list invitations.")
+    rows = db.scalars(
+        select(RoomInvitation)
+        .where(
+            RoomInvitation.room_id == room.id,
+            RoomInvitation.status == "pending",
+        )
+        .order_by(RoomInvitation.created_at.desc(), RoomInvitation.id.desc())
+    ).all()
+    return RoomInvitationListResponse(
+        items=[invitation_response(row) for row in rows]
+    )
+
 @router.get("/discovery/{identifier}", response_model=RoomDiscoveryResponse)
 def lookup_room_discovery(
     request: Request,
@@ -472,6 +622,7 @@ def lookup_room_discovery(
         room_id=room.id,
         name=room.name,
         description=room.description,
+        genre=room.genre,
         visibility=room.visibility,
         status="active",
     )
@@ -600,7 +751,10 @@ def _finish_playback_operation(
         actor_id=actor_id,
         operation_id=operation_id,
         event_type="room.playback.updated",
-        payload={"change": "playback"},
+        payload={
+            "activity": "playback_changed",
+            "status": room.playback_status,
+        },
     )
     response = playback_snapshot(db, room)
     _commit_and_emit(request, db, room.id, event)
@@ -1001,7 +1155,11 @@ def suggest_room_track(
         actor_id=principal.account.id,
         operation_id=body.operation_id,
         event_type="room.queue.updated",
-        payload={"change": "queue"},
+        payload={
+            "activity": "song_suggested",
+            "entryId": str(entry.id),
+            "songId": str(song.id),
+        },
     )
     response = queue_snapshot(db, room, principal.account.id)
     _commit_and_emit(request, db, room.id, event)
@@ -1085,7 +1243,11 @@ def remove_room_suggestion(
         actor_id=principal.account.id,
         operation_id=body.operation_id,
         event_type="room.queue.updated",
-        payload={"change": "queue"},
+        payload={
+            "activity": "song_suggestion_removed",
+            "entryId": str(entry.id),
+            "songId": str(entry.song_id),
+        },
     )
     response = queue_snapshot(db, room, principal.account.id)
     _commit_and_emit(request, db, room.id, event)
@@ -1175,7 +1337,7 @@ def set_room_track_vote(
         actor_id=principal.account.id,
         operation_id=body.operation_id,
         event_type="room.queue.updated",
-        payload={"change": "queue"},
+        payload={"activity": "vote_changed"},
     )
     response = queue_snapshot(db, room, principal.account.id)
     _commit_and_emit(request, db, room.id, event)
@@ -1204,6 +1366,8 @@ def update_room(
     for key in ("name", "description", "visibility", "vote_eligibility"):
         if key in values:
             setattr(room, key, values[key])
+    if "genre" in values:
+        room.genre = _validated_room_genre(values["genre"])
     if room.visibility == "private":
         accepted_ids = set(
             db.scalars(
@@ -1223,7 +1387,14 @@ def update_room(
         actor_id=principal.account.id,
         operation_id=body.operation_id,
         event_type="room.updated",
-        payload={"change": "room"},
+        payload={
+            "activity": "room_changed",
+            "changedFields": sorted(
+                key
+                for key in values
+                if key in {"name", "description", "genre", "visibility", "vote_eligibility"}
+            ),
+        },
     )
     response = room_response(db, room, principal.account.id)
     _commit_and_emit(request, db, room.id, event)
@@ -1401,13 +1572,20 @@ def invite_to_room(
         actor_id=principal.account.id,
         operation_id=body.operation_id,
         event_type="room.invitation.updated",
-        payload={"change": "invitation"},
+        payload={
+            "activity": "invitation_created",
+            "invitationId": str(invitation.id),
+            "inviteeAccountId": str(invitation.invitee_account_id),
+            "invitationStatus": invitation.status,
+        },
     )
     create_invitation_notification(
         db,
         invitee_account_id=invitee.id,
         inviter_account_id=principal.account.id,
         room_id=room.id,
+        invitation_id=invitation.id,
+        invitation_status=invitation.status,
         event_id=event.id,
     )
     result = invitation_response(invitation)
@@ -1452,7 +1630,12 @@ def respond_to_room_invitation(
         room,
         actor_id=principal.account.id,
         event_type="room.invitation.updated",
-        payload={"change": "invitation"},
+        payload={
+            "activity": f"invitation_{invitation.status}",
+            "invitationId": str(invitation.id),
+            "inviteeAccountId": str(invitation.invitee_account_id),
+            "invitationStatus": invitation.status,
+        },
     )
     create_notification(
         db,
@@ -1461,6 +1644,10 @@ def respond_to_room_invitation(
         kind="room_activity",
         actor_account_id=principal.account.id,
         destination=DestinationReference(type="room", id=room.id),
+        details={
+            "invitationId": str(invitation.id),
+            "invitationStatus": invitation.status,
+        },
     )
     response = invitation_response(invitation)
     _commit_and_emit(request, db, room.id, event)
@@ -1506,7 +1693,12 @@ def revoke_room_invitation(
         room,
         actor_id=principal.account.id,
         event_type="room.invitation.updated",
-        payload={"change": "invitation"},
+        payload={
+            "activity": "invitation_revoked",
+            "invitationId": str(invitation.id),
+            "inviteeAccountId": str(invitation.invitee_account_id),
+            "invitationStatus": invitation.status,
+        },
     )
     create_notification(
         db,
@@ -1515,6 +1707,10 @@ def revoke_room_invitation(
         kind="room_invitation",
         actor_account_id=principal.account.id,
         destination=DestinationReference(type="room", id=room.id),
+        details={
+            "invitationId": str(invitation.id),
+            "invitationStatus": invitation.status,
+        },
     )
     response = invitation_response(invitation)
     _commit_and_emit(request, db, room.id, event)

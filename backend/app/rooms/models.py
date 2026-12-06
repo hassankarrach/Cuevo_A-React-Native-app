@@ -31,6 +31,10 @@ class Room(Base):
             name="ck_rooms_description",
         ),
         CheckConstraint(
+            "genre IS NULL OR (length(genre) BETWEEN 1 AND 80 AND genre = btrim(genre))",
+            name="ck_rooms_genre",
+        ),
+        CheckConstraint(
             "visibility IN ('public', 'private')",
             name="ck_rooms_visibility",
         ),
@@ -70,6 +74,7 @@ class Room(Base):
     description: Mapped[str] = mapped_column(
         String(1000), nullable=False, default="", server_default=text("''")
     )
+    genre: Mapped[str | None] = mapped_column(String(80))
     visibility: Mapped[str] = mapped_column(
         String(16), nullable=False, default="public", server_default=text("'public'")
     )
