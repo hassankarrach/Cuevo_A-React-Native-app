@@ -10,7 +10,7 @@ The playlist editor implements Music Room V.2.3 (p.9) using the existing FastAPI
 - The owner always has full control. `editPolicy: "owner"` additionally restricts entry edits to the owner. `editPolicy: "collaborators"` restricts entry edits to accepted invitees and requires the owner's active `playlist_invited_edit` entitlement. No public API can grant that entitlement; the trusted entitlement integration manages `playlist_edit_licenses`. An expired/revoked entitlement immediately removes invited-user edit capability; the owner can still edit and change policy.
 - `everyone` means every account allowed to read that playlist. On private playlists, that is the owner and accepted invitees, not all accounts.
 - Only the owner can edit metadata, visibility, edit policy, invitations, or delete the playlist. Entry authorship is recorded separately from playlist ownership.
-- Unauthorized private reads, list/search results, and WebSocket subscriptions use privacy-safe not-found behavior. List/search filter visibility in SQL before pagination; no total count is returned. Invitation inbox rows expose only the invitation reference/status needed to respond, not the private playlist name or entries.
+- Unauthorized private reads, list/search results, and WebSocket subscriptions use privacy-safe not-found behavior. List/search filter visibility in SQL before pagination; no total count is returned. Invitation inbox rows expose only invitation references/status and the current playlist revision needed to respond, not the private playlist name or entries. The owner-scoped outgoing list exposes pending invitation IDs and invitee account IDs for management; it does not grant invitees or unrelated accounts access.
 - Repeated occurrences of a song are rejected. Each entry has a stable ID; entry IDs are distinct from catalog song IDs.
 - Metadata is trimmed; names are 1–100 characters and descriptions are 0–1000 characters. Blank names are invalid; blank descriptions are allowed.
 - Deletion is a hard delete. Entries, invitations, operation history and playlist events cascade; entry authorship becomes null if an account is deleted. A small owner-scoped deletion receipt is retained for retry idempotency. No archive state is exposed.
@@ -87,13 +87,24 @@ All edits carry `expectedRevision` (the decimal string in the last snapshot) and
 | `DELETE /api/v1/playlists/{playlistId}/entries/{entryId}` | `expectedRevision`, `operationId` | Effective editor |
 | `PUT /api/v1/playlists/{playlistId}/entries/order` | `expectedRevision`, `operationId`, complete ordered `entryIds` | Effective editor |
 | `POST /api/v1/playlists/{playlistId}/invitations` | `expectedRevision`, `operationId`, `inviteeAccountId` | Owner |
-| `GET /api/v1/playlists/invitations` | none | Authenticated invitee |
+| `GET /api/v1/playlists/invitations` | none | Authenticated invitee; includes the playlist's current revision to answer |
+| `GET /api/v1/playlists/{playlistId}/invitations` | none | Playlist owner; pending outgoing invitations for this playlist |
 | `POST /api/v1/playlists/invitations/{invitationId}/respond` | `expectedRevision`, `operationId`, `response: "accepted" \| "declined"` | Invitee |
 | `DELETE /api/v1/playlists/{playlistId}/invitations/{invitationId}` | `expectedRevision`, `operationId` | Owner |
 
 Add validates all catalog IDs and duplicate-song policy before inserting any entry. Reorder must include every current stable entry ID exactly once. Positions are compact, zero-based and committed in the same transaction. Invitation send, accept/decline and revoke are revisioned playlist mutations. Only accepted invitations grant private visibility or collaborator edit capability. Notifications use the durable F06 producer and typed playlist reference; they do not grant access.
 
 Successful entry/invitation mutation responses are current authorized playlist snapshots (except send/respond/revoke, which return the invitation row). Stale revisions return `409 REVISION_CONFLICT` with a safe `details.currentRevision`; clients fetch the authorized snapshot and explicitly resolve/retry rather than replacing the full playlist.
+
+The invitation response includes `playlistRevision`, the current playlist
+revision. An invitee can accept or decline using this revision from
+`GET /api/v1/playlists/invitations`; no private playlist snapshot is required
+while the invitation is pending. Concurrent playlist changes can make the
+revision stale, in which case the response is `409 REVISION_CONFLICT` and the
+invitee should reload the inbox and retry only if the invitation remains
+pending. Revoked or already-answered invitations return `409
+INVITATION_NOT_PENDING`; deleted or non-owned invitation IDs use privacy-safe
+`404 NOT_FOUND`.
 
 ## Offline playlist replay
 

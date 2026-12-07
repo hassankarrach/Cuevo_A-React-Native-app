@@ -1,12 +1,13 @@
 # Room lifecycle and access contract
 
-The authenticated `/api/v1/rooms` API implements the room/event lifecycle for Music Track Vote. Queue suggestions and voting are implemented separately in the [voting contract](./voting.md); host playback remains F10. Visibility (`public`/`private`) and vote eligibility (`everyone`/`invitees`) are distinct server fields; public/everyone is the default. `invitees` voting is represented but cannot currently be selected because no room-policy license entitlement has been implemented. Location/time eligibility remains deferred under D-06. Profile city text and BLE proximity are not GPS evidence.
+The authenticated `/api/v1/rooms` API implements the room/event lifecycle for Music Track Vote. Queue suggestions and voting are implemented separately in the [voting contract](./voting.md); host playback remains F10. Visibility (`public`/`private`) and vote eligibility (`everyone`/`invitees`) are distinct server fields; public/everyone is the default. Optional room genres use the catalog's curated genre names; existing and new untagged rooms remain `genre: null`. `invitees` voting is represented but cannot currently be selected because no room-policy license entitlement has been implemented. Location/time eligibility remains deferred under D-06. Profile city text and BLE proximity are not GPS evidence.
 
 All routes require an F02 bearer access token. IDs are opaque UUIDs. A host is derived from the authenticated account and cannot be supplied in a request. Room state and membership changes are stored transactionally. Private rooms that a viewer cannot access use the same `404 NOT_FOUND` behavior as a missing room; they do not appear in that viewer's search, participant lists or counts.
 
 ## Agreed behavior
 
 - Public active rooms are discoverable and searchable by name. Any authenticated account may read and vote in a public/everyone room without joining. Join is optional and adds the account to the participant roster.
+- Room genre is optional and must match a genre in the static song catalog, case-insensitively; responses use the catalog's canonical spelling. Listing supports an exact genre filter. No genre is inferred for existing rooms.
 - Private rooms are accessible only to the host and accounts with an accepted invitation. An accepted invite grants read access, but does not add a participant until the invitee joins. Only the host can send/revoke an invitation; any existing account may be invited. Invitees accept or decline.
 - A public visitor has the `visitor` role and is not included in participant counts. Counts include accepted participants (the host is one). Public room participant summaries include opaque account ID, role and join time. Private participants and counts are returned only to an authorized viewer.
 - The host is an implicit participant and cannot leave; only the host can end the room. Ended is terminal. Ended rooms leave discovery, reject writes and remain readable to the host and existing participants/invitees.
@@ -20,15 +21,18 @@ All routes require an F02 bearer access token. IDs are opaque UUIDs. A host is d
 | Method and path | Behavior |
 | --- | --- |
 | `POST /api/v1/rooms` | Create; `name`, optional `description`, `visibility` (default `public`), `voteEligibility` (default `everyone`), `operationId` |
-| `GET /api/v1/rooms?q=...&limit=20&cursor=...` | Search/list active rooms visible to the caller; keyset cursor ordered by opaque ID |
+| `GET /api/v1/rooms/genres` | Return the deduplicated curated genres from the static song catalog |
+| `GET /api/v1/rooms?q=...&genre=...&limit=20&cursor=...` | Search/list active rooms visible to the caller; optional exact genre filter and keyset cursor ordered by opaque ID |
 | `GET /api/v1/rooms/{roomId}` | Authorized room detail, roster, count, viewer role and capabilities |
-| `PATCH /api/v1/rooms/{roomId}` | Host update with `expectedRevision` and `operationId`; fields `name`, `description`, `visibility`, `voteEligibility` |
+| `GET /api/v1/rooms/{roomId}/activity?beforeRevision=...&limit=20` | Authorized recent room activity, newest first, with revision cursor |
+| `PATCH /api/v1/rooms/{roomId}` | Host update with `expectedRevision` and `operationId`; fields `name`, `description`, `genre`, `visibility`, `voteEligibility` |
 | `POST /api/v1/rooms/{roomId}/join` | Join public room or accepted-invitation private room |
 | `POST /api/v1/rooms/{roomId}/leave` | Remove the caller's membership; host cannot leave |
 | `GET /api/v1/rooms/{roomId}/participants` | Same privacy-filtered roster/count as room detail |
 | `POST /api/v1/rooms/{roomId}/end` | Host-only terminal transition |
 | `POST /api/v1/rooms/{roomId}/invitations` | Host invites an existing account by `inviteeAccountId` |
 | `GET /api/v1/rooms/invitations` | Caller-owned pending invitation inbox |
+| `GET /api/v1/rooms/{roomId}/invitations` | Host-only pending outgoing invitation list for restart/device recovery |
 | `POST /api/v1/rooms/invitations/{invitationId}/respond` | Invitee accepts or declines |
 | `DELETE /api/v1/rooms/{roomId}/invitations/{invitationId}` | Host revokes pending/accepted invitation and any membership |
 | `POST /api/v1/rooms/{roomId}/join-code` | Host rotates/creates code; the response includes code and expiry once |
@@ -40,7 +44,19 @@ All routes require an F02 bearer access token. IDs are opaque UUIDs. A host is d
 | `GET /api/v1/rooms/discovery/{identifier}` | Authenticated, rate-limited lookup; returns only authorized active-room metadata |
 | `WS /api/v1/rooms/{roomId}/events?afterRevision=...` | Authorized room invalidations; reconnect with a snapshot on a revision gap |
 
-`limit` is 1–50, defaults to 20. Cursors are bound to the normalized search query; malformed or mismatched cursors return `422 INVALID_CURSOR`. Search includes active public rooms plus private rooms for their host/accepted invitees. Private resources are filtered before pagination.
+Search `limit` is 1–50, defaults to 20. Cursors are bound to the normalized search query and genre; malformed or mismatched cursors return `422 INVALID_CURSOR`. Search includes active public rooms plus private rooms for their host/accepted invitees. Private resources are filtered before pagination. The genre filter is exact and case-insensitive; a value outside `GET /api/v1/rooms/genres` returns `422 INVALID_ROOM_GENRE`. Fetch the genre list route for valid choices.
+
+Room creation and updates accept an optional catalog genre:
+
+```json
+{
+  "name": "Friday listening room",
+  "genre": "Jazz",
+  "operationId": "c1b2a3d4-e5f6-4789-8012-3456789abcde"
+}
+```
+
+The response includes `"genre": "Jazz"`; omitting genre or explicitly clearing it with an empty string returns it to `null`. Legacy rooms remain untagged. Discovery lookup includes the same genre field.
 
 Creation example (the creator becomes host; no host ID is accepted):
 
@@ -57,6 +73,11 @@ Content-Type: application/json
 ```
 
 The response includes an opaque server-generated `id`, `revision`, host ID, visibility, vote eligibility, participant count, `viewerRole`, and viewer-specific `permissions`. A visitor has `canRead`, `canVote`, and `canJoin` on an active public/everyone room, but is not a participant until joining. `canLeave` is only true for a non-host participant; `canManage` and `canInvite` are host-only. A create `operationId` is idempotent for the same host and request fingerprint; using it for different input returns `409 IDEMPOTENCY_CONFLICT`.
+
+The host-only outgoing invitation list returns pending invitation IDs and
+invitee account IDs. It rechecks active-room read access and host ownership;
+pending invitees and unrelated viewers cannot use it to enumerate invitees.
+Ended rooms cannot be managed and return `409 ROOM_ENDED`.
 
 Join and leave requests include `expectedRevision` and a fresh `operationId`. Stale mutations return `409 REVISION_CONFLICT`. Updating a room to private removes existing public-only memberships while retaining the host and accepted-invitee memberships. Invitee revocation removes private-room access immediately, including any membership.
 
@@ -98,6 +119,7 @@ Lookup returns only:
   "roomId": "<room UUID>",
   "name": "Friday listening room",
   "description": "Open listening session",
+  "genre": "Jazz",
   "visibility": "public",
   "status": "active"
 }
@@ -106,6 +128,17 @@ Lookup returns only:
 Assignment is `200 OK` and returns the current identifier on a repeated request; rotation is `200 OK` and revocation is `204 No Content`. An unauthorized host-management request uses `403 FORBIDDEN` for a readable room and `404 NOT_FOUND` when the caller cannot access the room. Lookup is `404 NOT_FOUND` for unknown, revoked, ended or inaccessible IDs and `429 RATE_LIMITED` when an account or IP window is exceeded (`Retry-After` is included). No discovery identifier is included in room list/detail DTOs.
 
 ## Invitations, notifications and realtime
+
+`GET /api/v1/rooms/{roomId}/activity` returns a newest-first page of durable
+room events to a viewer who currently has room read access. `limit` is 1–50
+(default 20); `beforeRevision` is the revision cursor returned as
+`nextCursor`. The history is an allowlist of room creation/change/end,
+membership join/leave, invitation lifecycle, queue suggestion/removal, and
+playback-state events. Vote changes are not included. Each event includes its
+stable event ID, revision, UTC timestamp, type, actor account ID when retained,
+and a bounded structured payload; it never includes invitation codes, tokens,
+free-form notification text, or private profile fields. Private-room access
+uses the same `404 NOT_FOUND` behavior as room reads.
 
 Invitation create/revoke uses the existing F06 notification producer within the room transaction; notification destinations are opaque `room` references and do not grant access. Every destination is authorized again by the room API. Invitation records are recipient-scoped for response, while only the host may revoke them.
 

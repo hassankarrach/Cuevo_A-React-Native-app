@@ -14,16 +14,21 @@ VoteEligibility = Literal["everyone", "invitees"]
 class RoomCreate(AuthModel):
     name: str = Field(min_length=1, max_length=100)
     description: str = Field(default="", max_length=1000)
+    genre: str | None = Field(default=None, max_length=80)
     visibility: Visibility = "public"
     vote_eligibility: VoteEligibility = "everyone"
     operation_id: UUID
 
-    @field_validator("name", "description")
+    @field_validator("name", "description", "genre")
     @classmethod
-    def trim_text(cls, value: str, info) -> str:
+    def trim_text(cls, value: str | None, info) -> str | None:
+        if value is None:
+            return None
         normalized = value.strip()
         if info.field_name == "name" and not normalized:
             raise ValueError("Name must not be blank.")
+        if info.field_name == "genre" and not normalized:
+            return None
         return normalized
 
 
@@ -32,10 +37,11 @@ class RoomUpdate(AuthModel):
     operation_id: UUID
     name: str | None = Field(default=None, min_length=1, max_length=100)
     description: str | None = Field(default=None, max_length=1000)
+    genre: str | None = Field(default=None, max_length=80)
     visibility: Visibility | None = None
     vote_eligibility: VoteEligibility | None = None
 
-    @field_validator("name", "description")
+    @field_validator("name", "description", "genre")
     @classmethod
     def trim_optional_text(cls, value: str | None, info) -> str | None:
         if value is None:
@@ -43,6 +49,8 @@ class RoomUpdate(AuthModel):
         normalized = value.strip()
         if info.field_name == "name" and not normalized:
             raise ValueError("Name must not be blank.")
+        if info.field_name == "genre" and not normalized:
+            return None
         return normalized
 
 
@@ -102,6 +110,7 @@ class RoomResponse(AuthModel):
     id: UUID
     name: str
     description: str
+    genre: str | None
     host_account_id: UUID
     visibility: Visibility
     vote_eligibility: VoteEligibility
@@ -124,6 +133,7 @@ class RoomDiscoveryResponse(AuthModel):
     room_id: UUID
     name: str
     description: str
+    genre: str | None
     visibility: Visibility
     status: Literal["active"]
 
@@ -145,7 +155,17 @@ class RoomEventResponse(AuthModel):
     revision: str
     occurred_at: datetime
     operation_id: UUID | None
+    actor_account_id: UUID | None
     payload: dict[str, object]
+
+
+class RoomActivityResponse(AuthModel):
+    items: list[RoomEventResponse]
+    next_cursor: str | None
+
+
+class RoomGenreListResponse(AuthModel):
+    items: list[str]
 
 
 class RoomCodeResponse(AuthModel):

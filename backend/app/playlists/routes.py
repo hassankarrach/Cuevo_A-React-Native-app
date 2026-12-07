@@ -307,8 +307,8 @@ def list_playlist_invitations(
     principal: Principal = Depends(current_principal),
     db: Session = Depends(get_db),
 ) -> PlaylistInvitationListResponse:
-    invitations = db.scalars(
-        select(PlaylistInvitation)
+    rows = db.execute(
+        select(PlaylistInvitation, Playlist.revision)
         .join(Playlist, Playlist.id == PlaylistInvitation.playlist_id)
         .where(
             PlaylistInvitation.invitee_account_id == principal.account.id,
@@ -317,7 +317,41 @@ def list_playlist_invitations(
         .order_by(PlaylistInvitation.created_at.desc(), PlaylistInvitation.id.desc())
     ).all()
     return PlaylistInvitationListResponse(
-        items=[invitation_response(invitation) for invitation in invitations]
+        items=[
+            invitation_response(invitation, playlist_revision=revision)
+            for invitation, revision in rows
+        ]
+    )
+
+
+@router.get(
+    "/{playlistId}/invitations",
+    response_model=PlaylistInvitationListResponse,
+)
+def list_outgoing_playlist_invitations(
+    playlist_id: UUID = Path(alias="playlistId"),
+    principal: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
+) -> PlaylistInvitationListResponse:
+    playlist = lock_and_authorize_editor(
+        db, playlist_id, principal.account.id, manage=True
+    )
+    invitations = db.scalars(
+        select(PlaylistInvitation)
+        .where(
+            PlaylistInvitation.playlist_id == playlist.id,
+            PlaylistInvitation.status == "pending",
+        )
+        .order_by(PlaylistInvitation.created_at.desc(), PlaylistInvitation.id.desc())
+    ).all()
+    return PlaylistInvitationListResponse(
+        items=[
+            invitation_response(
+                invitation,
+                playlist_revision=playlist.revision,
+            )
+            for invitation in invitations
+        ]
     )
 
 
@@ -544,7 +578,7 @@ def invite_to_playlist(
         if invitation is None:
             raise RuntimeError("Stored invitation operation has no invitation")
         db.commit()
-        return invitation_response(invitation)
+        return invitation_response(invitation, playlist_revision=playlist.revision)
     if body.invitee_account_id == principal.account.id:
         raise APIError(422, "INVALID_INVITEE", "An owner cannot invite themselves.")
     assert_expected_revision(playlist, body.expected_revision)
@@ -589,8 +623,12 @@ def invite_to_playlist(
         kind="playlist_invitation",
         actor_account_id=principal.account.id,
         destination=DestinationReference("playlist", playlist.id),
+        details={
+            "invitationId": str(invitation.id),
+            "invitationStatus": invitation.status,
+        },
     )
-    response = invitation_response(invitation)
+    response = invitation_response(invitation, playlist_revision=playlist.revision)
     _commit_and_emit(request, db, playlist.id, event)
     return response
 
@@ -638,7 +676,10 @@ def respond_to_playlist_invitation(
             payload={"change": "invitation"},
         )
         if operation is not None:
-            response = invitation_response(invitation)
+            response = invitation_response(
+                invitation,
+                playlist_revision=playlist.revision,
+            )
             db.commit()
             return response
         invitation.status = body.response
@@ -650,10 +691,14 @@ def respond_to_playlist_invitation(
             kind="playlist_updated",
             actor_account_id=principal.account.id,
             destination=DestinationReference("playlist", playlist.id),
+            details={
+                "invitationId": str(invitation.id),
+                "invitationStatus": invitation.status,
+            },
         )
     else:
         event = None
-    response = invitation_response(invitation)
+    response = invitation_response(invitation, playlist_revision=playlist.revision)
     if event is not None:
         _commit_and_emit(request, db, playlist.id, event)
     else:
@@ -724,10 +769,14 @@ def revoke_playlist_invitation(
             kind="playlist_invitation",
             actor_account_id=principal.account.id,
             destination=DestinationReference("playlist", playlist.id),
+            details={
+                "invitationId": str(invitation.id),
+                "invitationStatus": invitation.status,
+            },
         )
     else:
         event = None
-    response = invitation_response(invitation)
+    response = invitation_response(invitation, playlist_revision=playlist.revision)
     if event is not None:
         _commit_and_emit(request, db, playlist.id, event)
     else:

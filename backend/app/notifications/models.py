@@ -6,6 +6,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    JSON,
     String,
     Uuid,
     UniqueConstraint,
@@ -56,6 +57,7 @@ class Notification(Base):
     kind: Mapped[str] = mapped_column(String(64), nullable=False)
     destination_type: Mapped[str | None] = mapped_column(String(16))
     destination_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
+    details: Mapped[dict[str, object] | None] = mapped_column(JSON)
     producer_event_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

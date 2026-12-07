@@ -13,7 +13,7 @@ The backend owns the profile/friendship feature and its Alembic migration. It re
 | `preferredGenres` | At most 20 unique values, each 1–50 characters after trimming; uniqueness ignores case |
 | `privacy` | `public`, `friends` or `private`; new profiles default to `public` |
 
-Migration `0016_profile_public_default` changes only the database default for new profiles; it does not rewrite privacy choices on existing profiles.
+Migration `0016_profile_public_default` changes only the database default for new profiles; it does not rewrite privacy choices on existing profiles. Migration `0017_handoff_features` adds the team-controlled verification flag; existing accounts default to unverified.
 
 Length limits count characters, not UTF-8 bytes. Usernames are globally unique after lowercase normalization. Users can change them at any time; the former username is released immediately. Duplicate usernames return `409 USERNAME_UNAVAILABLE`.
 
@@ -29,7 +29,7 @@ Hidden profile fields are omitted from the response, not returned as `null`. `av
 
 Profile reads return an opaque `accountId`, never an email address. A missing profile and a profile that does not exist share the generic `404 NOT_FOUND`. Profile search returns only bounded result pages and does not return total counts or friend counts.
 
-The UI's Verified badge is not returned by this API. A future distinct verified-account status must be approved and implemented before a Verified badge can be exposed; it is not inferred from `emailVerified`.
+Profile responses include `isVerified` and `isPlus`. `isVerified` is a project-team-managed public badge and is never inferred from `emailVerified`; there is no user-facing route to grant or change it. `isPlus` is true only while the account's existing Plus demonstration entitlement has not expired. Neither field is a permission or proof of payment, and both are visible regardless of profile privacy.
 
 ### Routes
 
@@ -56,6 +56,8 @@ A profile response includes:
   "accountId": "opaque-account-id",
   "displayName": "Alex Example",
   "username": "alex_example",
+  "isVerified": false,
+  "isPlus": false,
   "privacy": "friends",
   "relationshipStatus": "friends",
   "avatarUrl": null,
@@ -71,6 +73,18 @@ A profile response includes:
   }
 }
 ```
+
+### Friend request notifications
+
+Creating a pending request creates one unread `friend_request` notification
+for the recipient in the same transaction. The sender is the actor and the
+destination is the sender's profile. An identical pending request remains a
+`409 FRIEND_REQUEST_EXISTS` and creates no additional notification.
+Accepting a request creates one `friend_accepted` notification for its sender,
+with the accepting account as actor and profile destination. The same
+acceptance notification is created when a crossed request automatically
+resolves the pair to friends. These are durable inbox notifications only;
+they do not grant profile access or replace the friendship routes.
 
 For the owner's authenticated profile, create or update it with `PATCH /api/v1/me/profile`:
 
@@ -90,6 +104,8 @@ Profile creation requires both `displayName` and `username`. A successful respon
   "accountId": "b1c2d3e4-f5a6-4789-8012-3456789abcde",
   "displayName": "Alex Example",
   "username": "alex_example",
+  "isVerified": false,
+  "isPlus": false,
   "avatarUrl": null,
   "privacy": "private",
   "relationshipStatus": "self",

@@ -54,6 +54,7 @@ class NotificationResponse(NotificationModel):
     kind: str = Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")
     actor: NotificationActor | None
     destination: NotificationDestination | None
+    details: dict[str, object] | None = None
     created_at: datetime
     read_at: datetime | None
 

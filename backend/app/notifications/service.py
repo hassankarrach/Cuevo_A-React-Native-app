@@ -30,6 +30,7 @@ def create_notification(
     kind: str,
     actor_account_id: UUID | None = None,
     destination: DestinationReference | None = None,
+    details: dict[str, object] | None = None,
 ) -> Notification:
     if not _KIND_PATTERN.fullmatch(kind):
         raise ValueError("Notification kind must be a lowercase identifier")
@@ -47,6 +48,7 @@ def create_notification(
         "kind": kind,
         "destination_type": destination.type if destination is not None else None,
         "destination_id": destination.id if destination is not None else None,
+        "details": details,
         "producer_event_id": producer_event_id,
     }
     inserted_id = db.scalar(
@@ -81,6 +83,7 @@ def create_notification(
         or existing.actor_account_id != actor_account_id
         or existing.destination_type != expected_destination_type
         or existing.destination_id != expected_destination_id
+        or existing.details != details
     ):
         raise NotificationIdempotencyConflict(
             "Producer event key was already used for different notification data"

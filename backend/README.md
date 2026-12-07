@@ -4,7 +4,7 @@ Cuevo is the repository name for the project specified as **Music Room** in the 
 
 ## Requirements
 
-- Python 3.12 (the supported backend runtime)
+- Python 3.12.16 (the documented and verified backend baseline)
 - Docker with Docker Compose (recommended for PostgreSQL)
 - PostgreSQL 16 (the supported database version)
 
@@ -14,12 +14,16 @@ From the repository root:
 
 ```bash
 cd backend
+python3.12 --version
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements-dev.txt
 cp .env.example .env
 ```
+
+Use Python **3.12.16** only; the version check above must print `Python
+3.12.16`. Python 3.13 and 3.14 are not supported or verified for this backend.
 
 For local authentication, replace `AUTH_SECRET_KEY` in `.env` with a locally-generated key:
 
@@ -80,11 +84,11 @@ The email/password account lifecycle is implemented under `/api/v1`; its routes,
 
 Google native ID-token verification, sign-in and explicit account link/unlink are implemented under `/api/v1`; configure the optional public Google client IDs in `.env` to enable them. The current checkout contains no iOS project or mobile source, so native SDK integration remains a client-side task. Facebook is not supported.
 
-Authenticated profile/privacy, avatar, music-preference, friendship, relationship and privacy-filtered profile-search routes are implemented and documented in the [profile/friendship contract](docs/profile-and-friendship.md). Avatars use durable PostgreSQL storage, validated JPEG/PNG/WebP bytes, a 2 MiB cap, and profile-privacy-gated reads.
+Authenticated profile/privacy, avatar, music-preference, friendship, relationship and privacy-filtered profile-search routes are implemented and documented in the [profile/friendship contract](docs/profile-and-friendship.md). Profile responses include the team-managed Verified flag and the effective Plus-demo state. Avatars use durable PostgreSQL storage, validated JPEG/PNG/WebP bytes, a 2 MiB cap, and profile-privacy-gated reads.
 
 ### Rooms and voting
 
-Room lifecycle, public/private discovery, membership, host-managed invitations, protected six-character join codes and revisioned WebSocket invalidations are implemented in the [room contract](docs/rooms.md).
+Room lifecycle, public/private discovery, membership, host-managed invitations, protected six-character join codes, curated optional genres, paginated activity history and revisioned WebSocket invalidations are implemented in the [room contract](docs/rooms.md).
 
 The Music Track Vote queue supports atomic suggestions, set/withdraw votes, server-ranked snapshots and committed queue invalidations. Score/order, operation IDs, eligibility, conflicts and playback cutoff boundaries are specified in the [voting contract](docs/voting.md).
 
@@ -142,7 +146,7 @@ Authenticated in-app notifications provide recipient-scoped durable unread/read 
 
 F07 and F08 produce notifications for playlist/room invitation changes.
 
-The API does not send OS push notifications or register native device tokens. See the [notification contract](docs/notifications.md).
+Invitation notifications include typed invitation IDs/status metadata for recovery. The API does not send OS push notifications or register native device tokens. See the [notification contract](docs/notifications.md).
 
 ### Song catalog and development data
 
@@ -263,6 +267,10 @@ To apply the migrations to the isolated test database, set `DATABASE_URL` to `cu
 
 `0015_room_discovery_mappings` adds unique, revocable room discovery identifiers.
 
+`0016_profile_public_default` defaults new profiles to public visibility without changing existing rows.
+
+`0017_handoff_features` adds team-managed profile verification, typed notification details, and optional catalog-backed room genres.
+
 Migrations never seed demo data.
 
 ### Upgrading databases stamped with the original 0014 revision ID
@@ -290,9 +298,9 @@ alembic upgrade head
 alembic current
 ```
 
-The upgrade should apply `0015_room_discovery_mappings` and report head `0015_room_discovery_mappings`. If any precondition, row count, or output differs, stop and restore/inspect the backup rather than stamping or editing the schema speculatively. Databases already stamped with the renamed 0014 revision or a later revision need no stamp repair; run `alembic upgrade head` normally.
+The upgrade should apply every migration after 0014 that is not already present and report `0017_handoff_features (head)`. If any precondition, row count, or output differs, stop and restore/inspect the backup rather than stamping or editing the schema speculatively. Databases already stamped with the renamed 0014 revision or a later revision need no stamp repair; run `alembic upgrade head` normally.
 
-This repair path was validated on an isolated PostgreSQL 16 database by upgrading to current 0014, simulating the old stored revision string, applying the guarded stamp update above, and running `alembic upgrade head`. Alembic applied `0015_room_discovery_mappings` and reported it as `(head)`.
+This repair path was validated on an isolated PostgreSQL 16 database through the then-current 0015 head by upgrading to 0014, simulating the old stored revision string, applying the guarded stamp update above, and running `alembic upgrade head`. The stamp repair changes no application rows or schema. The same normal upgrade command now also applies later revisions through `0017_handoff_features`.
 
 ## Tests
 
@@ -301,6 +309,8 @@ Run the unit and API tests from this directory:
 ```bash
 python -m pytest
 ```
+
+Run this command inside the Python 3.12.16 virtual environment created above.
 
 The test configuration forcibly selects the isolated `cuevo_test` database; the auth integration tests use real PostgreSQL transactions and constraints, never a development or production database. Test mode rejects a missing test URL or one that resolves to the same host, port and database as the primary URL. Tests inject an in-memory email adapter; they do not send mail or log active challenge codes.
 
