@@ -175,6 +175,9 @@ def test_playlist_public_private_visibility_invitation_acceptance_and_revoke(
         "invitationId": invitation_id,
         "invitationStatus": "pending",
     }
+    assert invitation_notification["action"] == {
+        "type": "playlist_invitation", "id": invitation_id, "status": "pending"
+    }
     outgoing = client.get(
         f"/api/v1/playlists/{playlist_id}/invitations",
         headers=owner_headers,
@@ -208,6 +211,8 @@ def test_playlist_public_private_visibility_invitation_acceptance_and_revoke(
         and item["details"].get("invitationId") == invitation_id
     )
     assert accepted_notification["details"]["invitationStatus"] == "accepted"
+    assert accepted_notification["action"]["id"] == invitation_id
+    assert accepted_notification["action"]["status"] == "accepted"
     snapshot = client.get(
         f"/api/v1/playlists/{playlist_id}", headers=invitee_headers
     )
@@ -233,6 +238,7 @@ def test_playlist_public_private_visibility_invitation_acceptance_and_revoke(
         and item["details"].get("invitationId") == invitation_id
     )
     assert revoked_notification["details"]["invitationStatus"] == "revoked"
+    assert revoked_notification["action"]["status"] == "revoked"
     revoke_retry = client.request(
         "DELETE",
         f"/api/v1/playlists/{playlist_id}/invitations/{invitation_id}",

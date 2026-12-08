@@ -334,6 +334,15 @@ def test_friend_request_and_acceptance_notifications(profile_api) -> None:
     assert inbox[0]["kind"] == "friend_request"
     assert inbox[0]["actor"]["accountId"] == str(alice_id)
     assert inbox[0]["destination"] == {"type": "profile", "id": str(alice_id)}
+    assert inbox[0]["action"] == {
+        "type": "friend_request",
+        "id": sent.json()["id"],
+        "status": "pending",
+    }
+    assert inbox[0]["details"] == {
+        "friendRequestId": sent.json()["id"],
+        "friendRequestStatus": "pending",
+    }
     assert (
         client.get(
             "/api/v1/notifications/unread-count", headers=bob_headers
@@ -370,6 +379,37 @@ def test_friend_request_and_acceptance_notifications(profile_api) -> None:
     assert alice_inbox[0]["kind"] == "friend_accepted"
     assert alice_inbox[0]["actor"]["accountId"] == str(bob_id)
     assert alice_inbox[0]["destination"] == {"type": "profile", "id": str(bob_id)}
+    original_card = client.get("/api/v1/notifications", headers=bob_headers).json()["items"][0]
+    assert original_card["action"]["id"] == sent.json()["id"]
+    assert original_card["action"]["status"] == "accepted"
+
+    assert client.delete(f"/api/v1/friends/{bob_id}", headers=alice_headers).status_code == 204
+    resent = client.post(
+        "/api/v1/friend-requests", headers=bob_headers,
+        json={"targetAccountId": str(alice_id)},
+    )
+    assert resent.status_code == 201
+    assert resent.json()["id"] != sent.json()["id"]
+    assert client.post(
+        f"/api/v1/friend-requests/{resent.json()['id']}/decline",
+        headers=alice_headers,
+    ).status_code == 200
+    bob_cards = client.get("/api/v1/notifications", headers=alice_headers).json()["items"]
+    declined_card = next(item for item in bob_cards if item["action"]["id"] == resent.json()["id"])
+    assert declined_card["action"]["status"] == "declined"
+
+    next_request = client.post(
+        "/api/v1/friend-requests", headers=bob_headers,
+        json={"targetAccountId": str(alice_id)},
+    )
+    assert next_request.status_code == 201
+    assert client.post(
+        f"/api/v1/friend-requests/{next_request.json()['id']}/cancel",
+        headers=bob_headers,
+    ).status_code == 200
+    canceled_cards = client.get("/api/v1/notifications", headers=alice_headers).json()["items"]
+    canceled_card = next(item for item in canceled_cards if item["action"]["id"] == next_request.json()["id"])
+    assert canceled_card["action"]["status"] == "canceled"
 
     crossed_first = client.post(
         "/api/v1/friend-requests",

@@ -69,6 +69,7 @@ from app.playlists.service import (
     store_operation_response,
     stored_operation_response,
 )
+from app.profiles.models import Profile
 
 
 router = APIRouter(prefix="/api/v1/playlists", tags=["playlists"])
@@ -846,6 +847,17 @@ def delete_playlist(
         for account_id in subscribed_accounts
         if can_read(db, playlist, account_id)
     }
+    authorized_accounts.add(playlist.owner_account_id)
+    authorized_accounts.update(
+        db.scalars(
+            select(PlaylistInvitation.invitee_account_id).where(
+                PlaylistInvitation.playlist_id == playlist.id,
+                PlaylistInvitation.status == "accepted",
+            )
+        ).all()
+    )
+    if playlist.visibility == "public":
+        authorized_accounts.update(db.scalars(select(Profile.account_id)).all())
     db.add(
         PlaylistDeletion(
             playlist_id=playlist.id,
@@ -853,6 +865,7 @@ def delete_playlist(
             operation_id=body.operation_id,
             request_fingerprint=fingerprint,
             result_revision=deleted_revision,
+            authorized_account_ids=[str(account_id) for account_id in authorized_accounts],
         )
     )
     db.delete(playlist)
@@ -1001,7 +1014,11 @@ async def playlist_events(
                     await websocket.close(code=4404)
                     return
                 if message is not None:
-                    await websocket.send_json(message)
+                    try:
+                        await asyncio.wait_for(websocket.send_json(message), 10)
+                    except TimeoutError:
+                        await websocket.close(code=1013)
+                        return
             else:
                 queue_task.cancel()
             if monotonic() >= next_heartbeat:
@@ -1016,7 +1033,11 @@ async def playlist_events(
                     ):
                         await websocket.close(code=4401)
                         return
-                await websocket.send_json({"type": "heartbeat"})
+                try:
+                    await asyncio.wait_for(websocket.send_json({"type": "heartbeat"}), 10)
+                except TimeoutError:
+                    await websocket.close(code=1013)
+                    return
                 next_heartbeat = monotonic() + 25
     except WebSocketDisconnect:
         return

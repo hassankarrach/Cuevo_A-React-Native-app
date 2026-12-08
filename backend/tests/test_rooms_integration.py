@@ -362,6 +362,9 @@ def test_private_room_invite_access_search_counts_and_revocation(room_api) -> No
         and item["details"].get("invitationId") == invitation["id"]
     )
     assert invitation_notification["details"]["invitationStatus"] == "pending"
+    assert invitation_notification["action"] == {
+        "type": "room_invitation", "id": invitation["id"], "status": "pending"
+    }
     assert _respond(client, invitation["id"], stranger_headers).status_code == 404
 
     accepted = _respond(client, invitation["id"], invitee_headers)
@@ -376,6 +379,7 @@ def test_private_room_invite_access_search_counts_and_revocation(room_api) -> No
         and item["details"].get("invitationId") == invitation["id"]
     )
     assert accepted_notification["details"]["invitationStatus"] == "accepted"
+    assert accepted_notification["action"]["status"] == "accepted"
     invitee_room = client.get(f"/api/v1/rooms/{room_id}", headers=invitee_headers)
     assert invitee_room.status_code == 200
     assert invitee_room.json()["viewerRole"] == "visitor"
@@ -415,6 +419,7 @@ def test_private_room_invite_access_search_counts_and_revocation(room_api) -> No
         and item["details"].get("invitationId") == invitation["id"]
     )
     assert revoked_notification["details"]["invitationStatus"] == "revoked"
+    assert revoked_notification["action"]["status"] == "revoked"
 
     current_room = client.get(f"/api/v1/rooms/{room_id}", headers=host_headers)
     declined_invitation = _invitation(
@@ -440,6 +445,7 @@ def test_private_room_invite_access_search_counts_and_revocation(room_api) -> No
         and item["details"].get("invitationId") == declined_invitation["id"]
     )
     assert decline_notification["details"]["invitationStatus"] == "declined"
+    assert decline_notification["action"]["status"] == "declined"
 
     transitioning = _create_room(
         client, host_headers, name="Visibility transition"

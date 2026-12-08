@@ -51,6 +51,10 @@ class RoomEventHub:
         with self._lock:
             self._subscriptions.discard(subscription)
 
+    def subscriptions(self) -> list[RoomSubscription]:
+        with self._lock:
+            return list(self._subscriptions)
+
     def publish(
         self,
         room_id: UUID,
