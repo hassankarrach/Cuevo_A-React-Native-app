@@ -12,6 +12,7 @@ import app.notifications.models
 import app.playlists.models
 import app.rooms.models
 import app.subscriptions.models
+import app.realtime.models
 from app.db.base import Base
 
 

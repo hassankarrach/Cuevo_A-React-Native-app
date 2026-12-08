@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, String, func, text
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, String, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -24,6 +24,7 @@ class AccountStreamEvent(Base):
             "stream IN ('notifications', 'playlists', 'rooms')",
             name="ck_account_stream_events_stream",
         ),
+        Index("ix_account_stream_events_account_cursor", "account_id", "cursor"),
     )
 
     account_id: Mapped[UUID] = mapped_column(
