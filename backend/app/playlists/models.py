@@ -311,6 +311,9 @@ class PlaylistDeletion(Base):
     operation_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     request_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
     result_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    authorized_account_ids: Mapped[list[str]] = mapped_column(
+        JSON, nullable=False, default=list, server_default=text("'[]'"),
+    )
     deleted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

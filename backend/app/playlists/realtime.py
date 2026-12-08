@@ -59,6 +59,10 @@ class PlaylistEventHub:
                 if item.playlist_id == playlist_id
             }
 
+    def subscriptions(self) -> list[PlaylistSubscription]:
+        with self._lock:
+            return list(self._subscriptions)
+
     def publish(
         self,
         playlist_id: UUID,

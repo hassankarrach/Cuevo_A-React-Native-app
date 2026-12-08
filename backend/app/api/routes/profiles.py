@@ -15,6 +15,7 @@ from app.auth.dependencies import Principal, current_principal
 from app.auth.models import Account
 from app.db.session import get_db
 from app.notifications.service import DestinationReference, create_notification
+from app.notifications.models import Notification
 from app.profiles.models import Friendship, Profile, ProfileAvatar
 from app.profiles.schemas import (
     AvatarResponse,
@@ -81,6 +82,23 @@ def _relationship_status(
     if relationship.requester_account_id == viewer_id:
         return "outgoing_pending"
     return "incoming_pending"
+
+
+def _set_friend_request_notification_status(
+    db: Session, request_id: UUID, recipient_id: UUID, status_value: str
+) -> None:
+    notification = db.scalar(
+        select(Notification).where(
+            Notification.recipient_account_id == recipient_id,
+            Notification.producer_event_id == request_id,
+            Notification.kind == "friend_request",
+        )
+    )
+    if notification is not None:
+        details = dict(notification.details or {})
+        details["friendRequestId"] = str(request_id)
+        details["friendRequestStatus"] = status_value
+        notification.details = details
 
 
 def _can_read_avatar(
@@ -699,6 +717,7 @@ def create_friend_request(
             kind="friend_request",
             actor_account_id=viewer_id,
             destination=DestinationReference("profile", viewer_id),
+            details={"friendRequestId": str(relationship.id), "friendRequestStatus": "pending"},
         )
     elif relationship.status == "friends":
         raise APIError(409, "ALREADY_FRIENDS", "These accounts are already friends.")
@@ -708,6 +727,9 @@ def create_friend_request(
         original_requester_id = relationship.requester_account_id
         relationship.status = "friends"
         relationship.accepted_at = now
+        _set_friend_request_notification_status(
+            db, relationship.id, viewer_id, "accepted"
+        )
         create_notification(
             db,
             recipient_account_id=original_requester_id,
@@ -751,6 +773,9 @@ def _respond_to_request(
         relationship.status = "friends"
         relationship.accepted_at = datetime.now(UTC)
         result_status = "friends"
+        _set_friend_request_notification_status(
+            db, relationship.id, viewer_id, "accepted"
+        )
         create_notification(
             db,
             recipient_account_id=relationship.requester_account_id,
@@ -760,6 +785,12 @@ def _respond_to_request(
             destination=DestinationReference("profile", viewer_id),
         )
     else:
+        _set_friend_request_notification_status(
+            db,
+            relationship.id,
+            viewer_id if action == "decline" else other_id,
+            "canceled" if action == "cancel" else "declined",
+        )
         db.delete(relationship)
         result_status = "none"
     return FriendRequestResponse(

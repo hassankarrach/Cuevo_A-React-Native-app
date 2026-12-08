@@ -15,6 +15,7 @@ from app.db.session import get_db
 from app.notifications.models import Notification
 from app.notifications.schemas import (
     MarkAllReadResponse,
+    NotificationAction,
     NotificationActor,
     NotificationDestination,
     NotificationListResponse,
@@ -22,6 +23,9 @@ from app.notifications.schemas import (
     UnreadCountResponse,
 )
 from app.profiles.models import Profile
+from app.profiles.models import Friendship
+from app.playlists.models import PlaylistInvitation
+from app.rooms.models import RoomInvitation
 
 
 router = APIRouter(prefix="/api/v1/notifications", tags=["notifications"])
@@ -94,12 +98,61 @@ def _notification_response(db: Session, notification: Notification) -> Notificat
                 type=notification.destination_type,
                 id=notification.destination_id,
             )
+    action = None
+    details = dict(notification.details or {})
+    if notification.kind in {"friend_request", "friend_accepted"}:
+        request_id = details.get("friendRequestId") or str(notification.producer_event_id)
+        try:
+            parsed_id = UUID(str(request_id))
+        except ValueError:
+            parsed_id = notification.producer_event_id
+        relationship = db.get(Friendship, parsed_id)
+        current_status = (
+            "accepted" if relationship and relationship.status == "friends"
+            else "pending" if relationship and relationship.status == "pending"
+            else str(details.get("friendRequestStatus", "declined"))
+        )
+        details["friendRequestId"] = str(parsed_id)
+        details["friendRequestStatus"] = current_status
+        action = NotificationAction(
+            type="friend_request", id=parsed_id, status=current_status
+        )
+    elif notification.kind in {"room_invitation", "playlist_invitation", "room_activity", "playlist_updated"}:
+        raw_id = details.get("invitationId")
+        try:
+            invitation_id = UUID(str(raw_id))
+        except (ValueError, TypeError):
+            invitation_id = None
+        if invitation_id is not None:
+            invitation_is_room = (
+                notification.kind == "room_invitation"
+                or notification.destination_type == "room"
+            )
+            if invitation_is_room:
+                invitation = db.get(RoomInvitation, invitation_id)
+                action_type = "room_invitation"
+            else:
+                invitation = db.get(PlaylistInvitation, invitation_id)
+                action_type = "playlist_invitation"
+            current_status = (
+                invitation.status
+                if invitation is not None
+                else "revoked"
+            )
+            details["invitationId"] = str(invitation_id)
+            details["invitationStatus"] = current_status
+            action = NotificationAction(
+                type=action_type,
+                id=invitation_id,
+                status=current_status,
+            )
     return NotificationResponse(
         id=notification.id,
         kind=notification.kind,
         actor=actor,
         destination=destination,
-        details=notification.details,
+        action=action,
+        details=details or None,
         created_at=notification.created_at,
         read_at=notification.read_at,
     )

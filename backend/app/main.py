@@ -1,5 +1,7 @@
 import json
 import logging
+import asyncio
+from contextlib import asynccontextmanager, suppress
 from typing import Callable
 from uuid import uuid4
 
@@ -25,6 +27,9 @@ from app.playlists.realtime import PlaylistEventHub
 from app.rooms.routes import router as rooms_router
 from app.rooms.realtime import RoomEventHub
 from app.subscriptions.routes import router as subscriptions_router
+from app.realtime.routes import router as realtime_router
+from app.realtime.resources import run_resource_listener
+import app.realtime.models
 from app.auth.email import EmailDelivery, SMTPEmailDelivery
 from app.auth.google import VerifiedGoogleIdentity, verify_google_id_token
 from app.core.config import Settings, get_settings
@@ -46,6 +51,27 @@ def create_app(
     | None = None,
 ) -> FastAPI:
     config = settings or get_settings()
+    realtime_database_url = (
+        config.test_database_url
+        if config.environment == "test" and config.test_database_url is not None
+        else config.database_url
+    )
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        listener = asyncio.create_task(
+            run_resource_listener(
+                realtime_database_url,
+                app.state.playlist_event_hub,
+                app.state.room_event_hub,
+            )
+        )
+        try:
+            yield
+        finally:
+            listener.cancel()
+            with suppress(asyncio.CancelledError):
+                await listener
+
     app = FastAPI(
         title="Cuevo API",
         description=(
@@ -53,6 +79,7 @@ def create_app(
             "Music Room in the project subject."
         ),
         version="0.1.0",
+        lifespan=lifespan,
     )
     app.state.settings = config
     app.state.playlist_event_hub = PlaylistEventHub()
@@ -126,6 +153,7 @@ def create_app(
     app.include_router(playlists_router)
     app.include_router(rooms_router)
     app.include_router(subscriptions_router)
+    app.include_router(realtime_router)
     return app
 
 

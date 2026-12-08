@@ -271,6 +271,8 @@ To apply the migrations to the isolated test database, set `DATABASE_URL` to `cu
 
 `0017_handoff_features` adds team-managed profile verification, typed notification details, and optional catalog-backed room genres.
 
+`0018_account_realtime` adds durable account-scoped invalidation cursors, transactional PostgreSQL notification triggers, cross-worker room/playlist event fanout, and playlist deletion recovery for connected clients. Apply it with `alembic upgrade head` before starting workers. All workers must use the same PostgreSQL database. See [notification and realtime contracts](docs/notifications.md).
+
 Migrations never seed demo data.
 
 ### Upgrading databases stamped with the original 0014 revision ID
@@ -298,9 +300,9 @@ alembic upgrade head
 alembic current
 ```
 
-The upgrade should apply every migration after 0014 that is not already present and report `0017_handoff_features (head)`. If any precondition, row count, or output differs, stop and restore/inspect the backup rather than stamping or editing the schema speculatively. Databases already stamped with the renamed 0014 revision or a later revision need no stamp repair; run `alembic upgrade head` normally.
+The upgrade should apply every migration after 0014 that is not already present and report `0018_account_realtime (head)`. If any precondition, row count, or output differs, stop and restore/inspect the backup rather than stamping or editing the schema speculatively. Databases already stamped with the renamed 0014 revision or a later revision need no stamp repair; run `alembic upgrade head` normally.
 
-This repair path was validated on an isolated PostgreSQL 16 database through the then-current 0015 head by upgrading to 0014, simulating the old stored revision string, applying the guarded stamp update above, and running `alembic upgrade head`. The stamp repair changes no application rows or schema. The same normal upgrade command now also applies later revisions through `0017_handoff_features`.
+This repair path was validated on an isolated PostgreSQL 16 database through the then-current 0015 head by upgrading to 0014, simulating the old stored revision string, applying the guarded stamp update above, and running `alembic upgrade head`. The stamp repair changes no application rows or schema. The same normal upgrade command now also applies later revisions through `0018_account_realtime`.
 
 ## Tests
 

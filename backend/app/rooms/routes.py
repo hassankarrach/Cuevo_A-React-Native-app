@@ -1906,7 +1906,11 @@ async def room_events(
                     await websocket.close(code=4404)
                     return
                 if message is not None:
-                    await websocket.send_json(message)
+                    try:
+                        await asyncio.wait_for(websocket.send_json(message), 10)
+                    except TimeoutError:
+                        await websocket.close(code=1013)
+                        return
             else:
                 queue_task.cancel()
             if asyncio.get_running_loop().time() >= next_heartbeat:
@@ -1925,7 +1929,11 @@ async def room_events(
                     if room is None or not can_read(db, room, account_id):
                         await websocket.close(code=4404)
                         return
-                await websocket.send_json({"type": "heartbeat"})
+                try:
+                    await asyncio.wait_for(websocket.send_json({"type": "heartbeat"}), 10)
+                except TimeoutError:
+                    await websocket.close(code=1013)
+                    return
                 next_heartbeat = asyncio.get_running_loop().time() + 25
     except WebSocketDisconnect:
         return

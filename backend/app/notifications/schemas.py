@@ -26,6 +26,12 @@ class NotificationDestination(NotificationModel):
     id: UUID
 
 
+class NotificationAction(NotificationModel):
+    type: Literal["friend_request", "room_invitation", "playlist_invitation"]
+    id: UUID
+    status: str
+
+
 class NotificationResponse(NotificationModel):
     model_config = ConfigDict(
         alias_generator=to_camel,
@@ -54,6 +60,7 @@ class NotificationResponse(NotificationModel):
     kind: str = Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")
     actor: NotificationActor | None
     destination: NotificationDestination | None
+    action: NotificationAction | None = None
     details: dict[str, object] | None = None
     created_at: datetime
     read_at: datetime | None

@@ -386,6 +386,7 @@ def test_room_and_playlist_destinations_expose_only_typed_references(notificatio
         "kind",
         "actor",
         "destination",
+        "action",
         "details",
         "createdAt",
         "readAt",
