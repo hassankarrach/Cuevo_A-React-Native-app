@@ -94,6 +94,7 @@ function usePlaylistStore() {
     return result.map(item => item.id);
   }, [api, observe]);
   const loadInvitations = useCallback(async () => { const next = await api.invitations(); if (alive.current) setInvitations(next); return next; }, [api]);
+  const loadOutgoing = useCallback(async (id: string) => { const next = await api.outgoing(id); if (alive.current) setSentInvitations(current => ({ ...current, [id]: Object.fromEntries(next.map(item => [item.inviteeAccountId, item.id])) })); return next; }, [api]);
   const searchSongs = useCallback((query: string, cursor?: string) => searchPlaylistSongs(request, query, cursor), [request]);
   return {
     playlists, loading, error, refresh, loadPlaylist, invitations, sentInvitations, names, searchPlaylists,
@@ -109,7 +110,7 @@ function usePlaylistStore() {
     deletePlaylist: (id: string) => mutate(id, async playlist => { await api.delete(playlist); version.current++; store(current.current.filter(item => item.id !== id)); }),
     invite: (id: string, recipientId: string) => mutate(id, async playlist => { const result = await api.invite(playlist, recipientId); if (alive.current) setSentInvitations(current => ({ ...current, [id]: { ...current[id], [recipientId]: result.id } })); await loadPlaylist(id); }),
     revoke: (id: string, invitationId: string) => mutate(id, async playlist => { await api.revoke(playlist, invitationId); if (alive.current) setSentInvitations(current => ({ ...current, [id]: Object.fromEntries(Object.entries(current[id] ?? {}).filter(([, value]) => value !== invitationId)) })); await loadPlaylist(id); }),
-    loadInvitations,
+    loadInvitations, loadOutgoing,
     respondInvitation: async (invitation: PlaylistInvitation, response: 'accepted' | 'declined') => {
       if (busy.current) throw new Error('Wait for the current playlist change to finish.');
       busy.current = true;

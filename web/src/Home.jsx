@@ -20,12 +20,13 @@ export function RoomsList({ items, loading, error, retry, preview = false, contr
     <LoadState loading={loading} error={error} empty={!items.length && 'No rooms found.'} retry={retry} />
     <div className="room-grid">
       {items.map(room => <Link key={room.id} className="discovery-card" href={`/room/${room.id}`}>
-        <div className="discovery-title"><strong>{room.name}</strong>{room.visibility === 'private' && <LockSimple weight="fill" size={15} />}</div>
+        <div className="discovery-top"><MemberStack count={room.participantsCount} />{room.visibility === 'private' && <LockSimple weight="fill" size={17} aria-label="Private room" />}</div>
+        <div className="discovery-title"><strong>{room.name}</strong></div>
 
         <small>{room.viewerRole === 'host' ? 'Hosted by you' : room.visibility === 'private' ? 'Private room' : 'Public room'}</small>
         <div className="discovery-vinyl" aria-hidden="true"><span /></div>
 
-        <div className="discovery-footer"><span className="room-live"><Broadcast weight="fill" size={15} /> Live</span><MemberStack count={room.participantsCount} /></div>
+        <div className="discovery-footer"><span className="room-live"><Broadcast weight="fill" size={15} /> Live</span></div>
       </Link>)}
     </div>
   </section>;

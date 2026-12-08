@@ -1,3 +1,4 @@
+import ProfilePhoto from '../../../components/ProfilePhoto';
 import { useThemedStyles } from '../../../theme/useThemedStyles';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
@@ -31,7 +32,7 @@ export default function RoomParticipants({ participantIds, hostId, hostLabel = '
             style={styles.participant}>
             <View style={[styles.avatarFrame, account.avatarColor && { backgroundColor: account.avatarColor }, isHost && styles.hostAvatar]}>
             {participant.avatarUri || id === 'self' ? <Image source={participant.avatarUri ? { uri: participant.avatarUri } : require('../../../../assets/avatars/cuevo-mascot.png')} style={styles.photo} accessible={false} />
-              : <Text style={styles.initial}>{participant.displayName.charAt(0)}</Text>}
+              : <ProfilePhoto accountId={id} uri={typeof person === 'string' ? undefined : participant.avatarUri}><Text style={styles.initial}>{participant.displayName.charAt(0)}</Text></ProfilePhoto>}
             </View>
             {isHost && <View style={styles.adminBadge} accessible={false}>
               <Ionicons name="shield-checkmark" size={12} color="#604000" />

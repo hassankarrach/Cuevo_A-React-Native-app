@@ -1,3 +1,4 @@
+import ProfilePhoto from './ProfilePhoto';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import { useAppColors } from '../theme/useAppColors';
 import AccountBadges from './AccountBadges';
@@ -5,6 +6,8 @@ import SearchPickerModal from './SearchPickerModal';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useProfileSearch } from '../hooks/useProfileSearch';
+import { useFriendships } from '../state/FriendshipsContext';
 import { mockAccounts } from '../data/mockAccounts';
 import { colors } from '../theme/colors';
 import { showToast } from '../utils/toast';
@@ -20,32 +23,13 @@ export default function InvitePeopleModal({ visible, onClose, memberIds, title, 
   const colors = useAppColors();
 
   const [invitedIds, setInvitedIds] = useState<string[]>([]);
-  const [friends, setFriends] = useState<{ id: string; displayName: string; username: string; avatarColor: string; verified: boolean; subscriptionActive: boolean }[]>([]);
-  const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const playlists = usePlaylists(), rooms = useServerRooms();
   const { account } = useAuth();
-  const { request, invite, revoke, sentInvitations } = roomId ? rooms : playlists;
+  const { invite, revoke, sentInvitations, loadOutgoing } = roomId ? rooms : playlists;
   const resourceId = roomId ?? playlistId;
-  useEffect(() => {
-    if (!visible || !resourceId) return;
-    let active = true;
-    void (async () => {
-      let cursor: string | null = null;
-      const people: typeof friends = [], seen = new Set<string>();
-      do {
-        const result = await request(`/api/v1/friends?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`) as { items?: { accountId: string; displayName: string; username: string }[]; nextCursor?: string | null };
-        if (!Array.isArray(result.items)) throw new Error('Could not load people.');
-        people.push(...result.items.map(person => ({ id: person.accountId, displayName: person.displayName || person.username || 'Account', username: person.username || '', avatarColor: '#FFF0E8', verified: false, subscriptionActive: false })));
-        cursor = typeof result.nextCursor === 'string' ? result.nextCursor : null;
-        if (cursor && seen.has(cursor)) throw new Error('Could not load people.');
-        if (cursor) seen.add(cursor);
-      } while (cursor && active);
-      if (active) { setFriends(people); setLoadError(''); }
-    })().catch(cause => { if (active) setLoadError(cause instanceof Error ? cause.message : 'Could not load people.'); });
-    return () => { active = false; };
-  }, [visible, resourceId, request]);
+  useEffect(() => { if (visible && resourceId) void loadOutgoing(resourceId).catch(cause => showToast('error', 'Could not load invitations', cause instanceof Error ? cause.message : 'Please try again.')); }, [visible, resourceId, loadOutgoing]);
   async function toggle(personId: string, name: string) {
     if (!resourceId || pending.current) return;
     pending.current = true; setBusy(true);
@@ -59,12 +43,14 @@ export default function InvitePeopleModal({ visible, onClose, memberIds, title, 
   const selfId = account?.id;
   return <SearchPickerModal visible={visible} onClose={onClose} title={title} placeholder="Search people by name or username">
     {query => {
-      const people = (resourceId ? friends : mockAccounts).filter(account => account.id !== 'self' && account.id !== selfId && (!memberIds.includes(account.id) || !!(resourceId && sentInvitations[resourceId]?.[account.id])) && `${account.displayName} ${account.username}`.toLocaleLowerCase().includes(query));
-      return <>
+      return <InviteResults query={query} live={!!resourceId} render={candidates => {
+        const people = candidates.filter(person => person.id !== 'self' && person.id !== selfId &&
+          (!memberIds.includes(person.id) || !!(resourceId && sentInvitations[resourceId]?.[person.id])));
+        return <>
           {people.map(person => {
             const invited = resourceId ? !!sentInvitations[resourceId]?.[person.id] : invitedIds.includes(person.id);
             return <View key={person.id} style={styles.person}>
-              <View style={[styles.avatar, { backgroundColor: person.avatarColor }]}><Text style={styles.initial}>{person.displayName.charAt(0)}</Text></View>
+              <View style={[styles.avatar, { backgroundColor: person.avatarColor }]}><ProfilePhoto uri={person.avatarUri}><Text style={styles.initial}>{person.displayName.charAt(0)}</Text></ProfilePhoto></View>
               <View style={styles.nameRow}><Text numberOfLines={1} style={styles.name}>{person.displayName}</Text><AccountBadges verified={person.verified} subscriptionActive={person.subscriptionActive} size={16} /></View>
               <Pressable disabled={busy} onPress={() => {
                   if (resourceId) { void toggle(person.id, person.displayName); return; }
@@ -77,12 +63,36 @@ export default function InvitePeopleModal({ visible, onClose, memberIds, title, 
               </Pressable>
             </View>;
           })}
-          {!!loadError && <Text accessibilityRole="alert" style={styles.note}>{loadError}</Text>}
-          {people.length === 0 && !loadError && <Text style={styles.note}>No people found. Try another name or username.</Text>}
-      </>;
+          {people.length === 0 && <Text style={styles.note}>No people to invite match this search.</Text>}
+        </>;
+      }} />;
     }}
   </SearchPickerModal>;
 }
+type Candidate = Pick<(typeof mockAccounts)[number], 'id' | 'displayName' | 'avatarColor' | 'verified' | 'subscriptionActive'> & { avatarUri: string | null };
+
+function InviteResults({ query, live, render }: {
+  query: string; live: boolean; render: (people: Candidate[]) => React.ReactNode;
+}) {
+  const styles = useThemedStyles(baseStyles);
+  const { api } = useFriendships();
+  const search = useProfileSearch(api, live ? query : '');
+  if (!live) return render(mockAccounts.filter(person => `${person.displayName} ${person.username}`.toLocaleLowerCase().includes(query)));
+  if (!search.enabled) return <Text style={styles.note}>Enter at least two characters.</Text>;
+  const candidates = search.items.map(person => ({
+    id: person.accountId, displayName: person.displayName || person.username, avatarColor: '#FFF0E8', avatarUri: person.avatarUri,
+    verified: person.isVerified, subscriptionActive: person.isPlus,
+  }));
+  return <>
+    {(candidates.length > 0 || (!search.loading && !search.error)) && render(candidates)}
+    {search.loading && <Text style={styles.note}>Searching profiles…</Text>}
+    {!!search.error && <Text accessibilityRole="alert" style={styles.note}>{search.error}</Text>}
+    {!search.loading && (search.more || !!search.error) && <Pressable accessibilityRole="button" onPress={search.load}>
+      <Text style={styles.inviteLabel}>{search.error ? 'Try again' : 'Show more people'}</Text>
+    </Pressable>}
+  </>;
+}
+
 const baseStyles = StyleSheet.create({
   note: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 19, color: colors.textSecondary, marginVertical: 12 },
   person: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 9 },

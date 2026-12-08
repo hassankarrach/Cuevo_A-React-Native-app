@@ -1,3 +1,4 @@
+import ProfilePhoto from '../../../../components/ProfilePhoto';
 import { useThemedStyles } from '../../../../theme/useThemedStyles';
 import { useAppColors } from '../../../../theme/useAppColors';
 import ModalSurface from '../../../../components/ModalSurface';
@@ -20,10 +21,10 @@ const appearances: Record<string, ComponentProps<typeof Ionicons>['name']> = {
   'room_activity': 'people-circle',
 };
 
-export default function NotificationsModal({ visible, top, notifications, onClose, onReadAll, onOpen, onRespond, loading, busy, error, hasMore, onMore, onRefresh, responses, actionTargets }: {
+export default function NotificationsModal({ visible, top, notifications, onClose, onReadAll, onOpen, onRespond, loading, busy, error, hasMore, onMore, onRefresh, actionTargets }: {
   visible: boolean; top: number; notifications: AppNotification[]; onClose: () => void; onReadAll: () => void;
   onOpen: (notification: AppNotification) => void;
-  actionTargets: string[]; responses: Record<string, 'accepted' | 'declined'>; loading: boolean; busy: boolean; error: string; hasMore: boolean; onMore: () => void; onRefresh: () => void;
+  actionTargets: string[]; loading: boolean; busy: boolean; error: string; hasMore: boolean; onMore: () => void; onRefresh: () => void;
   onRespond: (notification: AppNotification, response: 'accepted' | 'declined') => void;
 }) {
   const styles = useThemedStyles(baseStyles);
@@ -71,11 +72,13 @@ export default function NotificationsModal({ visible, top, notifications, onClos
             const summary = notificationSummary(notification);
             const minutesAgo = Math.max(0, Math.floor((now - Date.parse(notification.createdAt)) / 60000));
             const isFriend = notification.destination?.type === 'profile';
-            const actionable = !!notification.destination && actionTargets.includes(`${notification.kind}:${notification.destination.type}:${notification.destination.id}`) && !responses[notification.id];
+            const actionId = notification.action?.id;
+            const actionable = notification.action?.status === 'pending' && !!notification.destination && !!actionId && actionTargets.includes(`${notification.kind}:${notification.destination.type}:${actionId}`);
+            const resolvedStatus = notification.action?.status && notification.action.status !== 'pending' ? notification.action.status : null;
             return <View key={notification.id} style={[styles.notification, !notification.readAt && styles.unread]}>
               <View style={styles.avatarContainer}>
                 {isFriend
-                  ? <View style={[styles.avatar, styles.avatarFallback]}><Text style={styles.initial}>{(actor?.displayName || actor?.username || '?').charAt(0)}</Text></View>
+                  ? <View style={[styles.avatar, styles.avatarFallback]}><ProfilePhoto accountId={actor?.accountId}><Text style={styles.initial}>{(actor?.displayName || actor?.username || '?').charAt(0)}</Text></ProfilePhoto></View>
                   : <Image source={require('../../../../../assets/covers/notification-default.jpg')} style={styles.avatar} accessible={false} />}
                 <View style={styles.kindBadge} pointerEvents="none"><Ionicons name={appearances[notification.kind] ?? 'notifications'} size={11} color="#FFFFFF" accessible={false} /></View>
               </View>
@@ -87,7 +90,7 @@ export default function NotificationsModal({ visible, top, notifications, onClos
                     {!notification.readAt && <View style={styles.unreadDot} />}
                   </View>
                 </Pressable>
-                {responses[notification.id] && <View style={styles.actions}><Ionicons name={responses[notification.id] === 'accepted' ? 'checkmark-circle' : 'close-circle'} size={22} color={colors.textSecondary} accessibilityLabel={responses[notification.id] === 'accepted' ? 'Accepted' : 'Declined'} /></View>}
+                {resolvedStatus && <Text style={styles.statusText}>{resolvedStatus.charAt(0).toUpperCase() + resolvedStatus.slice(1)}</Text>}
                 {actionable && <View style={styles.actions}><View style={styles.actionGroup}>
                   <Pressable disabled={busy || loading} onPress={() => onRespond(notification, 'accepted')} accessibilityRole="button" accessibilityLabel="Accept invitation or request" style={styles.accept} hitSlop={4}><Text style={styles.acceptText}>Accept</Text></Pressable>
                   <Pressable disabled={busy || loading} onPress={() => onRespond(notification, 'declined')} accessibilityRole="button" accessibilityLabel="Decline invitation or request" style={styles.decline} hitSlop={4}><Svg width={16} height={16} viewBox="0 0 24 24" accessible={false}><Path d="M6 6 18 18M18 6 6 18" stroke={colors.textSecondary} strokeWidth={4} strokeLinecap="round" /></Svg></Pressable>
@@ -124,7 +127,7 @@ const baseStyles = StyleSheet.create({
   avatarContainer: { width: 36, height: 36, marginTop: 2 },
   avatar: { width: 36, height: 36, borderRadius: 10 },
   kindBadge: { position: 'absolute', top: -4, right: -4, width: 20, height: 20, borderRadius: 7, alignItems: 'center', justifyContent: 'center', backgroundImage: 'linear-gradient(to top left, #FF6A35 0%, #FFD5A6 100%)', borderWidth: 2, borderColor: '#FFFCF8' },
-  avatarFallback: { alignItems: 'center', justifyContent: 'center' },
+  avatarFallback: { overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   initial: { fontFamily: fonts.semibold, fontSize: 20, color: '#666666' },
   body: { flex: 1, minWidth: 0, gap: 5 },
   titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 5 },
@@ -132,6 +135,7 @@ const baseStyles = StyleSheet.create({
   message: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 18, color: colors.textSecondary },
   time: { fontFamily: fonts.regular, fontSize: 10, color: '#94867C', flexShrink: 0, marginLeft: 3 },
   actions: { flexDirection: 'row', alignItems: 'center', marginTop: 1 },
+  statusText: { fontFamily: fonts.medium, fontSize: 12, color: colors.textSecondary, marginTop: 3 },
   actionGroup: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   accept: { paddingHorizontal: 14, minHeight: 36, borderRadius: 10, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   acceptText: { fontFamily: fonts.bold, fontSize: 12, color: '#FFFFFF' },

@@ -11,12 +11,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useServerRooms } from '../../../state/ServerRoomsContext';
 import { usePlaylists } from '../../../state/PlaylistsContext';
 import { useFriendships } from '../../../state/FriendshipsContext';
-import { useAuth } from '../../../state/AuthContext';
+import { useProfileSearch } from '../../../hooks/useProfileSearch';
 import PlaylistCover from '../../playlists/components/PlaylistCover';
 import { getSong, type Song } from '../../../data/songs';
 import { searchPlaylistPage, type ServerPlaylist } from '../../../api/playlists';
 import { searchPlaylistSongs } from '../../../api/playlistSongs';
-import { useLocalProfile } from '../../../state/ProfileContext';
 import { colors } from '../../../theme/colors';
 import { fonts } from '../../../theme/fonts';
 
@@ -38,10 +37,9 @@ export default function SearchModal({ visible, onClose }: { visible: boolean; on
   const colors = useAppColors();
 
   const insets = useSafeAreaInsets();
-  const { profile } = useLocalProfile();
-  const { account } = useAuth();
-  const { friends, incoming, outgoing, refresh: refreshFriends } = useFriendships();
+  const { api } = useFriendships();
   const [query, setQuery] = useState('');
+  const people = useProfileSearch(api, visible ? query : '');
   const [readyQuery, setReadyQuery] = useState<string | null>(null);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const { rooms, searchRooms } = useServerRooms();
@@ -54,11 +52,8 @@ export default function SearchModal({ visible, onClose }: { visible: boolean; on
   const currentSearch = useRef({ active: false });
   const generation = useRef(0), pagePending = useRef(false);
   const seenSongCursors = useRef(new Set<string>()), seenPlaylistCursors = useRef(new Set<string>());
-  const people = [...new Map([...friends, ...incoming, ...outgoing].map(person => [person.accountId, { id: person.accountId, displayName: person.displayName || person.username || 'Account', username: person.username || '' }])).values()];
-  if (account && profile.username) people.unshift({ id: account.id, displayName: profile.displayName, username: profile.username });
   const search = query.trim().toLowerCase();
   const loading = visible && !!search && readyQuery !== query;
-  useEffect(() => { if (visible) void refreshFriends().catch(() => undefined); }, [visible, refreshFriends]);
   useEffect(() => {
     if (!visible || !query.trim()) return;
     let active = true;
@@ -107,14 +102,12 @@ export default function SearchModal({ visible, onClose }: { visible: boolean; on
     setReadyQuery(null);
     setQuery(value);
   }
-  const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const terms = normalize(search).split(/\s+/).filter(Boolean);
   const results = search ? [
     ...roomIds.flatMap(id => { const room = rooms[id]; return room && room.status === 'active' && room.permissions.canRead ? [{ id, name: room.name, detail: 'Room', keywords: room.name, type: 'room' as const }] : []; }),
     ...playlistResults.map(playlist => ({ id: playlist.id, name: playlist.name, detail: 'Playlist', keywords: `${playlist.name} ${playlist.description}`, type: 'playlist' as const })),
     ...songResults.map(song => ({ id: song.id, name: song.title, detail: `Song · ${song.artist}`, keywords: `${song.title} ${song.artist} ${song.album} ${song.genres.join(' ')}`, type: 'song' as const })),
-    ...people.map(person => ({ id: person.id, name: person.displayName, detail: `Profile · @${person.username}`, keywords: `${person.displayName} ${person.username}`, type: 'profile' as const })),
-  ].filter(item => item.type !== 'profile' || terms.every(term => normalize(item.keywords).includes(term))) : [];
+    ...people.items.map(person => ({ id: person.accountId, avatarUri: person.avatarUri, name: person.displayName, detail: `Profile · @${person.username}`, keywords: `${person.displayName} ${person.username}`, type: 'profile' as const })),
+  ] : [];
 
   const sections = ([['room', 'Rooms'], ['playlist', 'Playlists'], ['song', 'Songs'], ['profile', 'Profiles']] as const)
     .map(([type, title]) => ({ type, title, items: results.filter(item => item.type === type) }))
@@ -122,8 +115,7 @@ export default function SearchModal({ visible, onClose }: { visible: boolean; on
 
   function renderArtwork(item: typeof results[number]) {
     if (item.type === 'profile') {
-      const person = item.id === account?.id ? profile : null;
-      return <ArtworkImage key={person?.avatarUri ?? 'default-avatar'} source={person?.avatarUri ? { uri: person.avatarUri } : defaultAvatar} fallback={defaultAvatar} />;
+      return <ArtworkImage source={item.avatarUri ? { uri: item.avatarUri } : defaultAvatar} fallback={defaultAvatar} />;
     }
     if (item.type === 'song') return <ArtworkImage source={getSong(item.id)?.cover ?? defaultCover} fallback={defaultCover} />;
     if (item.type === 'playlist') {
@@ -168,10 +160,14 @@ export default function SearchModal({ visible, onClose }: { visible: boolean; on
           {!search && <Text style={styles.hint}>Search rooms, playlists, songs and profiles.</Text>}
           {loading && <SearchResultsSkeleton />}
           {!loading && !!(roomError || playlistError || songError) && <View><Text accessibilityRole="alert" style={styles.hint}>{[roomError, playlistError, songError].filter(Boolean).join('\n')}</Text><Pressable accessibilityRole="button" onPress={() => { setReadyQuery(null); setRetry(current => current + 1); }} style={styles.more}><Text style={styles.moreText}>Retry</Text></Pressable></View>}
-          {!!search && !loading && results.length === 0 && !roomError && !playlistError && !songError && <Text style={styles.hint}>No results found. Try another name, artist or username.</Text>}
+          {!!search && !people.enabled && <Text style={styles.hint}>Enter at least two characters to search profiles.</Text>}
+          {!loading && people.loading && <Text style={styles.hint}>Loading profiles…</Text>}
+          {!!people.error && <View><Text accessibilityRole="alert" style={styles.hint}>{people.error}</Text><Pressable accessibilityRole="button" onPress={people.load} style={styles.more}><Text style={styles.moreText}>Retry profile search</Text></Pressable></View>}
+          {!!search && !people.loading && !people.error && !loading && results.length === 0 && !roomError && !playlistError && !songError && <Text style={styles.hint}>No results found. Try another name, artist or username.</Text>}
           {!loading && sections.map(section => <View key={section.type} style={styles.section}>
             <Text accessibilityRole="header" style={styles.sectionTitle}>{section.title}</Text>
             {section.items.map(item => <SearchResultRow key={`${item.type}-${item.id}`} item={item} artwork={renderArtwork(item)} onPress={() => openResult(item)} />)}
+            {section.type === 'profile' && people.more && !people.error && <Pressable disabled={people.loading} accessibilityRole="button" onPress={people.load} style={styles.more}><Text style={styles.moreText}>Load more profiles</Text></Pressable>}
             {((section.type === 'song' && songCursor) || (section.type === 'playlist' && playlistCursor)) && <Pressable disabled={!!paging} accessibilityRole="button" onPress={() => void loadMore(section.type as 'song' | 'playlist')} style={styles.more}><Text style={styles.moreText}>{paging === section.type ? 'Loading…' : 'Load more'}</Text></Pressable>}
           </View>)}
         </ScrollView>

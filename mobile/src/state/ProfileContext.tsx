@@ -15,12 +15,13 @@ function useProfileStore() {
   const request = useCallback<ProfileRequest>((path, options) => { if (!accountId) return Promise.reject(new Error('Sign in to edit your profile.')); return requestForAccount(accountId, path, options); }, [accountId, requestForAccount]);
   const api = useMemo(() => new ProfileSocialApi(request, accountId ?? ''), [request, accountId]);
   const [profile, setProfile] = useState<LocalProfile>(empty), [loading, setLoading] = useState(true), [error, setError] = useState('');
+  const [accountStatus, setAccountStatus] = useState<AccountStatus>({ verified: false, subscriptionActive: false });
   const active = useRef(true), sequence = useRef(0), pending = useRef(false);
   const saveProfile = useCallback((value: LocalProfile) => { sequence.current++; if (active.current) setProfile(value); }, []);
   const refreshProfile = useCallback(() => {
     const started = ++sequence.current;
-    return api.profile().then(value => { if (active.current && started === sequence.current) { setProfile(value); setError(''); } return value; })
-      .catch(cause => { if (active.current && started === sequence.current) { if (cause instanceof ApiError && cause.status === 404) setProfile(empty); setError(cause instanceof Error ? cause.message : 'Could not load profile.'); } throw cause; })
+    return api.profile().then(value => { if (active.current && started === sequence.current) { setProfile(value); setAccountStatus({ verified: value.isVerified, subscriptionActive: value.isPlus }); setError(''); } return value; })
+      .catch(cause => { if (active.current && started === sequence.current) { if (cause instanceof ApiError && cause.status === 404) { setProfile(empty); setAccountStatus({ verified: false, subscriptionActive: false }); } setError(cause instanceof Error ? cause.message : 'Could not load profile.'); } throw cause; })
       .finally(() => { if (active.current && started === sequence.current) setLoading(false); });
   }, [api]);
   useEffect(() => {
@@ -43,7 +44,6 @@ function useProfileStore() {
       throw new Error(`Could not complete ${stage}. Some changes may already be saved. Review your latest profile before saving again. ${cause instanceof Error ? cause.message : ''}`);
     } finally { pending.current = false; }
   }
-  const accountStatus: AccountStatus = { verified: false, subscriptionActive: false };
   return { profile, accountStatus, saveProfile, refreshProfile, persistProfile, loading, error };
 }
 const ProfileContext = createContext<ReturnType<typeof useProfileStore> | null>(null);

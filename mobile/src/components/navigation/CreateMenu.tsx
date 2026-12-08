@@ -35,6 +35,7 @@ export default function CreateMenu({ onClose, blurTarget }: { onClose: () => voi
   const [action, setAction] = useState<Action | null>(null);
   const [value, setValue] = useState('');
   const [visibility, setVisibility] = useState<'public' | 'private'>('public');
+  const [genre, setGenre] = useState<string | null>(null), [genres, setGenres] = useState<string[]>([]);
   const [code, setCode] = useState<string[]>(Array(6).fill(''));
   const [error, setError] = useState('');
   const submitted = useRef(false);
@@ -42,7 +43,8 @@ export default function CreateMenu({ onClose, blurTarget }: { onClose: () => voi
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [saving, setSaving] = useState(false);
   const { createPlaylist } = usePlaylists();
-  const { createRoom, joinByCode } = useServerRooms();
+  const { createRoom, joinByCode, loadGenres } = useServerRooms();
+  useEffect(() => { if (action === 'room') void loadGenres().then(setGenres).catch(cause => setError(cause instanceof Error ? cause.message : 'Could not load genres.')); }, [action, loadGenres]);
   const close = () => { if (!submitted.current) onClose(); };
   async function join() {
     if (submitted.current) return;
@@ -64,7 +66,7 @@ export default function CreateMenu({ onClose, blurTarget }: { onClose: () => voi
     submitted.current = true;
     setSaving(true);
     try {
-      const id = action === 'room' ? await createRoom(name, visibility) : await createPlaylist(name);
+      const id = action === 'room' ? await createRoom(name, visibility, genre) : await createPlaylist(name);
       if (!mounted.current) return;
       onClose();
       router.push({ pathname: action === 'room' ? '/room/[id]' : '/playlist/[id]', params: { id } });
@@ -136,7 +138,7 @@ export default function CreateMenu({ onClose, blurTarget }: { onClose: () => voi
                 </View>
                 <Text style={styles.description}>{visibility === 'public' ? 'Anyone can discover and join your room.' : 'Only people you invite can join your room.'}</Text>
                 <Text style={styles.label}>Genre</Text>
-                <View style={styles.genreOptions}><View style={[styles.genreOption, styles.optionSelected]}><Text style={[styles.optionLabel, styles.optionLabelSelected]}>All genres</Text></View></View>
+                <View style={styles.genreOptions}>{[null, ...genres].map(option => <Pressable key={option ?? 'all'} disabled={saving} onPress={() => setGenre(option)} accessibilityRole="radio" accessibilityState={{ checked: genre === option }} style={[styles.genreOption, genre === option && styles.optionSelected]}><Text style={[styles.optionLabel, genre === option && styles.optionLabelSelected]}>{option ?? 'All genres'}</Text></Pressable>)}</View>
               </>}
               <PrimaryButton disabled={saving} label={saving ? action === 'join' ? 'Joining…' : 'Creating…' : action === 'join' ? 'Join room' : current?.title ?? 'Continue'} onPress={action === 'join' ? join : create} />
             </View>

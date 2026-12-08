@@ -12,7 +12,7 @@ function useStore() {
   const refresh = useCallback(async () => {
     if (pending.current) return;
     const started = ++sequence.current; setLoading(true);
-    try { const [page, count] = await Promise.all([api.list(), api.count()]); if (alive.current && started === sequence.current) { setItems(page.items); setCursor(page.nextCursor); setCount(count); setError(''); } }
+    try { const [page, count] = await Promise.all([api.list(), api.count()]); if (alive.current && started === sequence.current) { setItems(page.items); setCursor(page.nextCursor); setCount(count); setError(''); } return page; }
     catch (cause) { if (alive.current && started === sequence.current) setError(cause instanceof Error ? cause.message : 'Could not load notifications.'); }
     finally { if (alive.current && started === sequence.current) setLoading(false); }
   }, [api]);

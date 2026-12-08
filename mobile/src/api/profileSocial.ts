@@ -4,7 +4,7 @@ import type { LocalProfile } from '../state/ProfileContext';
 import type { Visibility } from '../state/SettingsContext';
 
 export type Relationship = 'self' | 'friends' | 'outgoing_pending' | 'incoming_pending' | 'none';
-export type SocialProfile = LocalProfile & { accountId: string; privacy: Visibility; relationshipStatus: Relationship; permissions: { canEdit: boolean; canViewPrivateFields: boolean; canRequestFriendship: boolean; canRespondToFriendRequest: boolean; canRemoveFriend: boolean } };
+export type SocialProfile = LocalProfile & { accountId: string; isVerified: boolean; isPlus: boolean; privacy: Visibility; relationshipStatus: Relationship; permissions: { canEdit: boolean; canViewPrivateFields: boolean; canRequestFriendship: boolean; canRespondToFriendRequest: boolean; canRemoveFriend: boolean } };
 export type FriendItem = { id: string; accountId: string; displayName: string | null; username: string | null; createdAt: string };
 const invalid = () => new ApiError('The service returned an unexpected profile or friendship response.', 'INVALID_RESPONSE', 200);
 const object = (value: unknown): Record<string, unknown> => { if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid(); return value as Record<string, unknown>; };
@@ -12,12 +12,12 @@ export const isAccountId = (value: unknown): value is string => typeof value ===
 const id = (value: unknown): string => { if (!isAccountId(value)) throw new Error('This account is unavailable.'); return value; };
 export function parseSocialProfile(value: unknown, expectedId?: string): SocialProfile {
   const data = object(value), permissions = object(data.permissions);
-  if (!isAccountId(data.accountId) || (expectedId && data.accountId !== expectedId) || !['public', 'friends', 'private'].includes(String(data.privacy)) || !['self', 'friends', 'outgoing_pending', 'incoming_pending', 'none'].includes(String(data.relationshipStatus))
+  if (!isAccountId(data.accountId) || (expectedId && data.accountId !== expectedId) || typeof data.isVerified !== 'boolean' || typeof data.isPlus !== 'boolean' || !['public', 'friends', 'private'].includes(String(data.privacy)) || !['self', 'friends', 'outgoing_pending', 'incoming_pending', 'none'].includes(String(data.relationshipStatus))
     || ['canEdit', 'canViewPrivateFields', 'canRequestFriendship', 'canRespondToFriendRequest', 'canRemoveFriend'].some(key => typeof permissions[key] !== 'boolean')
     || (data.bio !== undefined && data.bio !== null && typeof data.bio !== 'string') || (data.location !== undefined && data.location !== null && typeof data.location !== 'string')
     || (data.preferredGenres !== undefined && data.preferredGenres !== null && (!Array.isArray(data.preferredGenres) || !data.preferredGenres.every(item => typeof item === 'string')))
     || (data.avatarUrl !== null && data.avatarUrl !== `/api/v1/profiles/${data.accountId}/avatar`)) throw invalid();
-  return { ...parseProfile(data), accountId: data.accountId, privacy: data.privacy as Visibility, relationshipStatus: data.relationshipStatus as Relationship, permissions: permissions as SocialProfile['permissions'] };
+  return { ...parseProfile(data), accountId: data.accountId, isVerified: data.isVerified as boolean, isPlus: data.isPlus as boolean, privacy: data.privacy as Visibility, relationshipStatus: data.relationshipStatus as Relationship, permissions: permissions as SocialProfile['permissions'] };
 }
 export class ProfileSocialApi {
   constructor(private request: ProfileRequest, private accountId: string) {}
@@ -26,7 +26,7 @@ export class ProfileSocialApi {
     const data = await this.request(accountId === this.accountId ? '/api/v1/me/profile' : `/api/v1/profiles/${id(accountId)}`);
     const profile = accountId === this.accountId ? this.own(data) : parseSocialProfile(data, accountId);
     if (withAvatar && profile.avatarUri) {
-      try { profile.avatarUri = await this.request(profile.avatarUri, { responseType: 'image' }) as string; }
+      try { profile.avatarUri = await this.readAvatar(profile.avatarUri); }
       catch (cause) { if (!(cause instanceof ApiError && cause.status === 404)) throw cause; profile.avatarUri = null; }
     }
     return profile;
@@ -42,6 +42,23 @@ export class ProfileSocialApi {
     if (!bytes.length || bytes.length > 2 * 1024 * 1024) throw new Error('Choose a photo smaller than 2 MB.');
     const receipt = object(await this.request('/api/v1/me/avatar', { method: 'PUT', rawBody: bytes.buffer as ArrayBuffer, contentType }));
     if (receipt.avatarUrl !== `/api/v1/profiles/${this.accountId}/avatar`) throw invalid();
+  }
+  private pendingPhotos = new Map<string, Promise<string>>();
+  readAvatar(path: string): Promise<string> {
+    const pending = this.pendingPhotos.get(path);
+    if (pending) return pending;
+    const photo = this.request(path, { responseType: 'image' })
+      .then(value => value as string)
+      .finally(() => this.pendingPhotos.delete(path));
+    this.pendingPhotos.set(path, photo);
+    return photo;
+  }
+  async search(query: string, cursor: string | null) {
+    const params = new URLSearchParams({ q: query, limit: '20' });
+    if (cursor) params.set('cursor', cursor);
+    const page = object(await this.request(`/api/v1/profiles?${params}`));
+    if (!Array.isArray(page.items) || (page.nextCursor !== null && !isAccountId(page.nextCursor))) throw invalid();
+    return { items: page.items.map(item => parseSocialProfile(item)), nextCursor: page.nextCursor as string | null };
   }
   async list(kind: 'friends' | 'incoming' | 'outgoing'): Promise<FriendItem[]> {
     const items: FriendItem[] = [], seen = new Set<string>(); let cursor: string | null = null;

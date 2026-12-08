@@ -27,16 +27,15 @@ export default function MainHeader() {
   const [responding, setResponding] = useState(false);
   const [actionTargets, setActionTargets] = useState<string[]>([]);
   const [resolving, setResolving] = useState(false);
-  const [responses, setResponses] = useState<Record<string, 'accepted' | 'declined'>>({});
   const [headerHeight, setHeaderHeight] = useState(72);
   async function openNotifications() {
     setAccountOpen(false); setNotificationsOpen(true); setActionTargets([]); setResolving(true);
     void notifications.refresh();
     try {
       const [social, roomInvites, playlistInvites] = await Promise.allSettled([friendships.refresh(), rooms.loadInvitations(), playlists.loadInvitations()]);
-      setActionTargets([...(social.status === 'fulfilled' ? social.value.incoming : []).map(item => `friend_request:profile:${item.accountId}`),
-        ...(roomInvites.status === 'fulfilled' ? roomInvites.value : []).filter(item => item.status === 'pending').map(item => `room_invitation:room:${item.roomId}`),
-        ...(playlistInvites.status === 'fulfilled' ? playlistInvites.value : []).filter(item => item.status === 'pending').map(item => `playlist_invitation:playlist:${item.playlistId}`)]);
+      setActionTargets([...(social.status === 'fulfilled' ? social.value.incoming : []).map(item => `friend_request:profile:${item.id}`),
+        ...(roomInvites.status === 'fulfilled' ? roomInvites.value : []).filter(item => item.status === 'pending').map(item => `room_invitation:room:${item.id}`),
+        ...(playlistInvites.status === 'fulfilled' ? playlistInvites.value : []).filter(item => item.status === 'pending').map(item => `playlist_invitation:playlist:${item.id}`)]);
       for (const result of [social, roomInvites, playlistInvites]) if (result.status === 'rejected') report(result.reason);
     } catch (cause) { report(cause); }
     finally { setResolving(false); }
@@ -50,21 +49,20 @@ export default function MainHeader() {
       if (!destination) throw new Error('This notification is no longer available.');
       if (notification.kind === 'friend_request' && destination.type === 'profile') {
         const { incoming } = await friendships.refresh();
-        const item = incoming.find(item => item.accountId === destination.id);
+        const item = incoming.find(item => item.id === notification.action?.id && item.accountId === destination.id);
         if (!item) throw new Error('This friend request is no longer pending.');
         await friendships.respond(item, response === 'accepted' ? 'accept' : 'decline');
       } else if (notification.kind === 'room_invitation' && destination.type === 'room') {
         const invitations = await rooms.loadInvitations();
-        const item = invitations.find(item => item.roomId === destination.id && item.status === 'pending');
+        const item = invitations.find(item => item.id === notification.action?.id && item.roomId === destination.id && item.status === 'pending');
         if (!item) throw new Error('This room invitation is no longer pending.');
         await rooms.respondInvitation(item, response);
       } else if (notification.kind === 'playlist_invitation' && destination.type === 'playlist') {
         const invitations = await playlists.loadInvitations();
-        const item = invitations.find(item => item.playlistId === destination.id && item.status === 'pending');
+        const item = invitations.find(item => item.id === notification.action?.id && item.playlistId === destination.id && item.status === 'pending');
         if (!item) throw new Error('This playlist invitation is no longer pending.');
         await playlists.respondInvitation(item, response);
       } else throw new Error('Open this notification to review it.');
-      setResponses(current => ({ ...current, [notification.id]: response }));
       showToast('success', response === 'accepted' ? 'Request accepted' : 'Request declined');
       await notifications.markRead(notification.id);
     } catch (cause) { report(cause); }
@@ -92,7 +90,7 @@ export default function MainHeader() {
       <SearchModal visible={searchOpen} onClose={() => setSearchOpen(false)} />
       <AccountMenuModal visible={accountOpen} top={insets.top + headerHeight + 6} onClose={() => setAccountOpen(false)} />
       <NotificationsModal visible={notificationsOpen} top={insets.top + headerHeight + 6}
-        actionTargets={actionTargets} responses={responses} notifications={notifications.items} loading={notifications.loading} busy={notifications.busy || responding || resolving} error={notifications.error} hasMore={notifications.hasMore} onMore={() => void notifications.more()} onRefresh={() => void notifications.refresh()} onClose={() => setNotificationsOpen(false)} onOpen={openNotification} onRespond={respond}
+        actionTargets={actionTargets} notifications={notifications.items} loading={notifications.loading} busy={notifications.busy || responding || resolving} error={notifications.error} hasMore={notifications.hasMore} onMore={() => void notifications.more()} onRefresh={() => void notifications.refresh()} onClose={() => setNotificationsOpen(false)} onOpen={openNotification} onRespond={respond}
         onReadAll={() => { if (!pending.current) void notifications.markRead().catch(report); }} />
   </>;
 }

@@ -56,8 +56,10 @@ function useRoomStore() {
     try { const room = await api.get(id); observe(room); return room; }
     catch (cause) { if (cause instanceof ApiError && cause.status === 404) forget(id); throw cause; }
   }, [api, observe, forget]);
-  const searchRooms = useCallback(async (query: string) => { const result = await api.list(query); result.forEach(observe); return result.map(room => room.id); }, [api, observe]);
+  const searchRooms = useCallback(async (query: string, genre = '') => { const result = await api.list(query, genre); result.forEach(observe); return result.map(room => room.id); }, [api, observe]);
   const loadInvitations = useCallback(async () => { const result = await api.invitations(); if (alive.current) setInvitations(result); return result; }, [api]);
+  const loadOutgoing = useCallback(async (id: string) => { const next = await api.outgoing(id); if (alive.current) setSentInvitations(current => ({ ...current, [id]: Object.fromEntries(next.map(item => [item.inviteeAccountId, item.id])) })); return next; }, [api]);
+  const loadGenres = useCallback(() => api.genres(), [api]);
   async function run<T>(operation: () => Promise<T>, roomId?: string): Promise<T> {
     if (pending.current) throw new Error('Wait for the current room change to finish.');
     pending.current = true; setBusy(true); version.current++;
@@ -81,14 +83,14 @@ function useRoomStore() {
     }, id);
   }
   return {
-    rooms, getRooms, observe, forget, loading, error, busy, refresh, loadRoom, searchRooms, request, recordAction,
-    createRoom: (name: string, visibility: 'public' | 'private') => run(async () => { const room = await api.create(name, visibility); observe(room); recordAction('room.create'); return room.id; }),
+    rooms, getRooms, observe, forget, loading, error, busy, refresh, loadRoom, searchRooms, request, recordAction, loadGenres,
+    createRoom: (name: string, visibility: 'public' | 'private', genre?: string | null) => run(async () => { const room = await api.create(name, visibility, genre); observe(room); recordAction('room.create'); return room.id; }),
     joinByCode: (code: string) => run(async () => { const room = await api.redeem(code); observe(room); recordAction('room.redeem_join_code'); return room; }),
     join: (id: string, revision?: string) => mutate(id, room => api.join(room), revision, 'room.join'),
     leave: (id: string, revision?: string) => mutate(id, room => api.leave(room), revision, 'room.leave'),
     end: (id: string, revision?: string) => mutate(id, room => api.end(room), revision, 'room.end'),
     update: (id: string, details: RoomDetails, revision?: string) => mutate(id, room => api.update(room, details), revision),
-    invitations, loadInvitations, sentInvitations,
+    invitations, loadInvitations, sentInvitations, loadOutgoing,
     invite: (id: string, recipientId: string) => run(async () => {
       const result = await api.invite(currentRoom(id), recipientId);
       recordAction('room.invite');

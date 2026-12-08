@@ -47,23 +47,46 @@ export default function OtherProfileScreen({ userId }: { userId: string }) {
   const relationship = account.relationshipStatus;
   const requestSent = relationship === 'outgoing_pending';
   const canAct = !busy && (relationship === 'none' ? account.permissions.canRequestFriendship : relationship === 'friends' ? account.permissions.canRemoveFriend : relationship === 'incoming_pending' ? account.permissions.canRespondToFriendRequest && !!requestItem : relationship === 'outgoing_pending' && !!requestItem);
-  function act() {
+  function act(action: 'send' | 'cancel' | 'accept' | 'decline' | 'remove') {
     if (!account || !canAct) return;
-    if (relationship === 'none') { void change(() => send(userId), 'Friend request sent'); return; }
-    if (relationship === 'outgoing_pending' && requestItem) {
-      Alert.alert('Cancel friend request?', account.displayName, [{ text: 'Keep request', style: 'cancel' }, { text: 'Cancel request', onPress: () => { void change(() => respond(requestItem, 'cancel'), 'Friend request canceled'); } }]);
-    } else if (relationship === 'incoming_pending' && requestItem) {
-      Alert.alert('Friend request', account.displayName, [{ text: 'Cancel', style: 'cancel' }, { text: 'Decline', onPress: () => { void change(() => respond(requestItem, 'decline'), 'Friend request declined'); } }, { text: 'Accept', onPress: () => { void change(() => respond(requestItem, 'accept'), 'Friend request accepted'); } }]);
-    } else if (relationship === 'friends') {
-      Alert.alert('Remove friend?', `You and ${account.displayName} will lose access to information shared only with friends.`, [{ text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => { void change(() => remove(userId), 'Friend removed'); } }]);
+    if (action === 'send') { void change(async () => {
+      const fresh = await api.profile(userId, false);
+      if (fresh.relationshipStatus !== 'none' || !fresh.permissions.canRequestFriendship) throw new Error('This friendship changed. Review the current profile.');
+      await send(userId);
+    }, 'Friend request sent'); return; }
+    if (action === 'remove') {
+      Alert.alert('Remove friend?', `You and ${account.displayName} will lose access to information shared only with friends.`, [{ text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => { void change(async () => {
+        const fresh = await api.profile(userId, false);
+        if (fresh.relationshipStatus !== 'friends' || !fresh.permissions.canRemoveFriend) throw new Error('This friendship changed. Review the current profile.');
+        await remove(userId);
+      }, 'Friend removed'); } }]);
+      return;
     }
+    if (!requestItem) return;
+    const message = action === 'cancel' ? 'Friend request canceled' : action === 'accept' ? 'Friend request accepted' : 'Friend request declined';
+    void change(async () => {
+      const fresh = await api.profile(userId, false);
+      const expected = action === 'cancel' ? 'outgoing_pending' : 'incoming_pending';
+      if (fresh.relationshipStatus !== expected) throw new Error('This friend request is no longer pending.');
+      const list = await api.list(action === 'cancel' ? 'outgoing' : 'incoming');
+      const current = list.find(item => item.accountId === userId);
+      if (!current || current.id !== requestItem.id) throw new Error('This friend request changed. Review the current profile.');
+      await respond(current, action);
+    }, message);
   }
-  const actionLabel = relationship === 'friends' ? 'Manage friendship' : relationship === 'incoming_pending' ? 'Respond to friend request' : requestSent ? 'Cancel friend request' : 'Send friend request';
+  function actionButton(action: 'send' | 'cancel' | 'accept' | 'decline' | 'remove', label: string, icon: 'person-add' | 'time' | 'checkmark-sharp' | 'close-sharp' | 'people') {
+    return <Pressable key={action} disabled={!canAct} onPress={() => act(action)} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !canAct }} style={({ pressed }) => [styles.requestButton, pressed && styles.pressed]}>
+      <Ionicons name={icon} size={25} color={colors.primary} accessible={false} />
+    </Pressable>;
+  }
   return <ProfileLayout title="Profile">
-    <ProfileHeader profile={account} verified={false} subscriptionActive={false} avatarColor="#FFF0E8" subtitle={account.username ? `@${account.username}` : ''} nameAction={relationship !== 'self' &&
-        <Pressable disabled={!canAct} onPress={act} accessibilityRole="button" accessibilityLabel={actionLabel} accessibilityState={{ disabled: !canAct, selected: relationship !== 'none' }} style={({ pressed }) => [styles.requestButton, relationship !== 'none' && styles.requestPending, pressed && styles.pressed]}>
-          <Ionicons name={relationship === 'friends' ? 'people' : requestSent ? 'checkmark' : 'person-add'} size={21} color={relationship === 'none' ? '#FFFFFF' : '#C84020'} accessible={false} />
-        </Pressable>
+    <ProfileHeader profile={account} verified={account.isVerified} subscriptionActive={account.isPlus} avatarColor="#FFF0E8" subtitle={account.username ? `@${account.username}` : ''} nameAction={relationship !== 'self' &&
+      <View style={styles.actions}>
+        {relationship === 'none' && actionButton('send', 'Send friend request', 'person-add')}
+        {relationship === 'outgoing_pending' && actionButton('cancel', 'Cancel friend request', 'time')}
+        {relationship === 'incoming_pending' && <>{actionButton('accept', 'Accept friend request', 'checkmark-sharp')}{actionButton('decline', 'Decline friend request', 'close-sharp')}</>}
+        {relationship === 'friends' && actionButton('remove', 'Remove friend', 'people')}
+      </View>
     } />
     <View style={styles.details}>
       <View style={styles.connectionRow}>
@@ -89,13 +112,13 @@ export default function OtherProfileScreen({ userId }: { userId: string }) {
 }
 
 const baseStyles = StyleSheet.create({
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   details: { paddingHorizontal: 0, paddingTop: 12, paddingBottom: 40 },
   connectionRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   metadata: { flex: 1, gap: 8 },
   locationRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   location: { flexShrink: 1, fontFamily: fonts.regular, fontSize: 13, color: colors.textSecondary },
-  requestButton: { width: 40, height: 40, borderRadius: 14, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
-  requestPending: { backgroundColor: '#FFF0E8' },
+  requestButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.7 },
   requestStatus: { fontFamily: fonts.medium, fontSize: 12, color: '#C84020', marginTop: 12, textAlign: 'right' },
   section: { marginTop: 30, gap: 12 },

@@ -15,7 +15,7 @@ const { PlaylistApi, parsePlaylist, mergePlaylist } = mod.exports;
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const entries = [1, 2, 3].map((n, position) => ({ id: id(n + 10), songId: id(n + 20), position, addedByAccountId: id(2), createdAt: '2026-11-29T12:00:00Z' }));
 const playlist = { id: id(1), name: 'Shared mix', description: '', ownerAccountId: id(2), collaboratorIds: [], visibility: 'public', editPolicy: 'everyone', entries, revision: '7', updatedAt: '2026-11-29T12:00:00Z', permissions: { canRead: true, canEdit: true, canManage: true } };
-const invitation = { id: id(40), playlistId: id(1), inviteeAccountId: id(3), inviterAccountId: id(2), status: 'pending', createdAt: '2026-11-29T12:00:00Z', updatedAt: '2026-11-29T12:00:00Z' };
+const invitation = { id: id(40), playlistId: id(1), inviteeAccountId: id(3), inviterAccountId: id(2), status: 'pending', playlistRevision: '7', createdAt: '2026-11-29T12:00:00Z', updatedAt: '2026-11-29T12:00:00Z' };
 function fixture(result = playlist) {
   const calls = [];
   const api = new PlaylistApi(async (path, options) => { calls.push({ path, options }); if (result instanceof Error) throw result; return result; }, () => id(99));
@@ -85,16 +85,17 @@ test('invitation send/revoke use owner permission and exact operation payloads',
   await assert.rejects(api.invite({ ...playlist, permissions: { ...playlist.permissions, canManage: false } }, id(3)));
   assert.equal(calls.length, 2);
 });
-test('inaccessible private invitations never guess revisions or submit a response', async () => {
-  const { api, calls } = fixture(new ApiError('Not found', 'NOT_FOUND', 404));
-  await assert.rejects(api.respond(invitation, 'accepted'), /cannot be answered yet/);
-  assert.equal(calls.length, 1); assert.equal(calls[0].options, undefined);
-});
-test('readable invitation response uses its current revision', async () => {
+test('revoked private invitations never submit a response', async () => {
   const calls = [];
-  const api = new PlaylistApi(async (path, options) => { calls.push({ path, options }); return options ? { ...invitation, status: 'accepted' } : playlist; }, () => id(99));
+  const api = new PlaylistApi(async path => { calls.push(path); return { items: [], nextCursor: null }; }, () => id(99));
+  await assert.rejects(api.respond(invitation, 'accepted'), /no longer pending/);
+  assert.deepEqual(calls, ['/api/v1/playlists/invitations']);
+});
+test('private invitation response uses the fresh inbox revision', async () => {
+  const calls = [];
+  const api = new PlaylistApi(async (path, options) => { calls.push({ path, options }); return options ? { ...invitation, status: 'accepted', playlistRevision: '9' } : { items: [{ ...invitation, playlistRevision: '8' }] }; }, () => id(99));
   await api.respond(invitation, 'accepted');
-  assert.deepEqual(calls[1].options.body, { response: 'accepted', expectedRevision: '7', operationId: id(99) });
+  assert.deepEqual(calls[1].options.body, { response: 'accepted', expectedRevision: '8', operationId: id(99) });
 });
 test('detail reads reject a snapshot for a different resource', async () => {
   const { api } = fixture({ ...playlist, id: id(4) }); await assert.rejects(api.get(playlist.id));

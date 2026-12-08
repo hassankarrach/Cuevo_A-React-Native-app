@@ -45,7 +45,7 @@ export default function AccountMenuModal({ visible, top, onClose }: { visible: b
     if (reduceMotion) pop.setValue(1);
     else Animated.spring(pop, { toValue: 1, stiffness: 340, damping: 25, mass: 0.8, useNativeDriver: true }).start();
   }
-  function navigate(path: '/profile' | '/settings' | '/help') { onClose(); router.push(path); }
+  function navigate(path: '/profile' | '/settings' | '/help' | '/my-rooms' | '/my-playlists') { onClose(); router.push(path); }
   function item(label: string, icon: Icon, onPress: () => void, danger = false) {
     return <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.item, pressed && styles.pressed]}>
       <Ionicons name={icon} size={20} color={danger ? logoutRed : colors.primary} accessible={false} />
@@ -60,6 +60,8 @@ export default function AccountMenuModal({ visible, top, onClose }: { visible: b
         <ModalSurface solid radius={23} />
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
           {item('Profile', 'person-circle', () => navigate('/profile'))}
+          {item('My rooms', 'pulse', () => navigate('/my-rooms'))}
+          {item('My playlists', 'albums', () => navigate('/my-playlists'))}
           {item('Settings', 'settings', () => navigate('/settings'))}
           {item(colors.dark ? 'Switch to light mode' : 'Switch to dark mode', colors.dark ? 'sunny-outline' : 'moon-outline', toggleTheme)}
           {item('Help & about', 'help-circle', () => navigate('/help'))}

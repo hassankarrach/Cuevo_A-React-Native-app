@@ -1,3 +1,4 @@
+import ProfilePhoto from '../../components/ProfilePhoto';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef } from 'react';
@@ -36,7 +37,7 @@ export default function FriendsScreen() {
       {!loading && !error && !section.items.length && <Text style={styles.note}>{section.kind === 'friends' ? 'Your friends will appear here.' : 'No pending requests.'}</Text>}
       {section.items.map(item => <View key={item.id} style={styles.row}>
         <Pressable style={styles.person} accessibilityRole="button" accessibilityLabel={`View ${item.displayName || item.username || 'account'} profile`} onPress={() => router.push({ pathname: '/profile', params: { userId: item.accountId } })}>
-          <View style={styles.avatar}><Text style={styles.initial}>{(item.displayName || item.username || '?').charAt(0)}</Text></View>
+          <View style={styles.avatar}><ProfilePhoto accountId={item.accountId}><Text style={styles.initial}>{(item.displayName || item.username || '?').charAt(0)}</Text></ProfilePhoto></View>
           <View style={styles.copy}><Text numberOfLines={1} style={styles.name}>{item.displayName || 'Account'}</Text>{!!item.username && <Text style={styles.note}>@{item.username}</Text>}</View>
         </Pressable>
         <Pressable disabled={busy} style={styles.action} onPress={() => manage(item, section.kind)} accessibilityRole="button" accessibilityLabel={`${section.kind === 'incoming' ? 'Review request from' : section.kind === 'friends' ? 'Manage friendship with' : 'Cancel request to'} ${item.displayName || item.username || 'account'}`}><Ionicons name={section.kind === 'incoming' ? 'person-add' : section.kind === 'friends' ? 'ellipsis-horizontal' : 'close-circle'} size={23} color={colors.primary} /></Pressable>
@@ -49,7 +50,7 @@ const baseStyles = StyleSheet.create({
   title: { fontFamily: fonts.semibold, fontSize: 18, color: colors.text },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   person: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  avatar: { width: 46, height: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFF0E8' },
+  avatar: { overflow: 'hidden', width: 46, height: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFF0E8' },
   initial: { fontFamily: fonts.semibold, fontSize: 18, color: colors.primary },
   copy: { flex: 1, minWidth: 0 },
   name: { fontFamily: fonts.medium, fontSize: 14, color: colors.text },

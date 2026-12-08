@@ -275,6 +275,8 @@ Both teammates must be able to explain why the backend is authoritative, how acc
 
 ## Recruiter demo after project completion
 
+Cuevo is a mobile app for listening to music together. People can create or join listening rooms, suggest songs, vote for what plays next and build playlists with friends. The recruiter demo will let people try Cuevo directly in their browser, without installing an app.
+
 Saved decision — 2026-12-01: revisit **Appetize** after finishing Cuevo so recruiters can try the native mobile app from a browser link, without installing it. This is future portfolio work; no Appetize account, upload or deployment has been created as part of this decision.
 
 Appetize runs a native app in a virtual mobile device in the browser; it does not convert Cuevo into a web app or host its backend. Start with the [Appetize documentation](https://docs.appetize.io/) and [upload guide](https://docs.appetize.io/platform/app-management/uploading-apps). Recheck supported build formats, pricing, session limits and device-feature support when implementing this plan.

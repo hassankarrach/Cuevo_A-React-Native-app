@@ -39,20 +39,33 @@ export function AccountMenu({ close, dark, toggleTheme, logOut }) {
   </Sheet>;
 }
 
-export function Notifications({ service, close, updateCount }) {
+export function Notifications({ service, close, updateCount, onFriendshipChanged, refreshVersion }) {
   const [items, setItems] = useState([]);
   const [cursor, setCursor] = useState();
   const [status, setStatus] = useState('Loading notifications…');
+  const [incoming, setIncoming] = useState([]);
+  const [roomInvites, setRoomInvites] = useState([]);
+  const [playlistInvites, setPlaylistInvites] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [responses, setResponses] = useState({});
+  const pending = useRef(false);
   async function load(next) {
     try {
       const data = await service.notifications.list(next);
       setItems(current => next ? [...current, ...data.items] : data.items);
       setCursor(data.nextCursor);
       setStatus('');
-      updateCount(await service.notifications.count());
+      const [count, friends, rooms, playlists] = await Promise.allSettled([
+        service.notifications.count(), service.profiles.list('incoming'), service.rooms.invitations(), service.playlists.invitations(),
+      ]);
+      if (count.status === 'fulfilled') updateCount(count.value);
+      setIncoming(friends.status === 'fulfilled' ? friends.value : []);
+      setRoomInvites(rooms.status === 'fulfilled' ? rooms.value : []);
+      setPlaylistInvites(playlists.status === 'fulfilled' ? playlists.value : []);
+      if ([count, friends, rooms, playlists].some(result => result.status === 'rejected')) setStatus('Some notification actions could not be checked. Reopen notifications to retry.');
     } catch (cause) { setStatus(cause.message); }
   }
-  useEffect(() => { void load(); }, [service]);
+  useEffect(() => { void load(); }, [service, refreshVersion]);
   async function mark(id) {
     try {
       if (id) await service.notifications.read(id);
@@ -60,15 +73,44 @@ export function Notifications({ service, close, updateCount }) {
       await load();
     } catch (cause) { setStatus(cause.message); }
   }
-  return <Sheet label="Notifications" close={close} className="header-sheet">
+  async function respond(item, action) {
+    if (pending.current || !item.destination) return;
+    pending.current = true; setBusy(true); setStatus('');
+    try {
+      if (item.kind === 'friend_request' && item.destination.type === 'profile') {
+        const fresh = (await service.profiles.list('incoming')).find(request => request.id === item.action?.id && request.accountId === item.destination.id);
+        if (!fresh) throw new Error('This friend request is no longer pending.');
+        await service.profiles.respond(fresh, action);
+        onFriendshipChanged();
+      } else if (item.kind === 'room_invitation' && item.destination.type === 'room') {
+        const fresh = (await service.rooms.invitations()).find(invite => invite.id === item.action?.id && invite.roomId === item.destination.id && invite.status === 'pending');
+        if (!fresh) throw new Error('This room invitation is no longer pending.');
+        await service.rooms.respond(fresh, action === 'accept' ? 'accepted' : 'declined');
+      } else if (item.kind === 'playlist_invitation' && item.destination.type === 'playlist') {
+        const fresh = (await service.playlists.invitations()).find(invite => invite.id === item.action?.id && invite.playlistId === item.destination.id && invite.status === 'pending');
+        if (!fresh) throw new Error('This playlist invitation is no longer pending.');
+        await service.playlists.respond(fresh, action === 'accept' ? 'accepted' : 'declined');
+      } else return;
+      setResponses(current => ({ ...current, [item.id]: action === 'accept' ? 'Accepted' : 'Declined' }));
+      if (!item.readAt) await service.notifications.read(item.id);
+      await load();
+    } catch (cause) { await load(); setStatus(cause.message || 'Could not respond to this request.'); }
+    finally { pending.current = false; setBusy(false); }
+  }
+  return <Sheet label="Notifications" close={close} className="header-sheet notification-sheet">
     <header><Bell weight="fill" size={22} /><h2>Notifications</h2><button className="icon-button" onClick={close} aria-label="Close notifications"><X weight="bold" /></button></header>
     {status && <p role="status">{status}</p>}
     {!status && !items.length && <p>You’re all caught up.</p>}
     {items.some(item => !item.readAt) && <button className="ghost" onClick={() => void mark()}>Mark all as read</button>}
     <ul>{items.map(item => {
       const destination = item.destination;
-      const href = item.kind === 'room_invitation' ? '/rooms' : item.kind === 'playlist_invitation' ? '/playlists' : destination && destination.type !== 'profile' ? `/${destination.type}/${destination.id}` : '';
-      return <li key={item.id}><div><strong>{notificationSummary(item)}</strong><small>{new Date(item.createdAt).toLocaleDateString()}</small></div>
+      const href = item.kind === 'room_invitation' ? '/rooms' : item.kind === 'playlist_invitation' ? '/playlists' : destination ? `/${destination.type}/${destination.id}` : '';
+      const actionable = !responses[item.id] && item.action?.status === 'pending' && ((item.kind === 'friend_request' && destination?.type === 'profile' && incoming.some(request => request.id === item.action.id && request.accountId === destination.id))
+        || (item.kind === 'room_invitation' && destination?.type === 'room' && roomInvites.some(invite => invite.id === item.action.id && invite.roomId === destination.id && invite.status === 'pending'))
+        || (item.kind === 'playlist_invitation' && destination?.type === 'playlist' && playlistInvites.some(invite => invite.id === item.action.id && invite.playlistId === destination.id && invite.status === 'pending')));
+      return <li key={item.id} className={item.readAt ? '' : 'notification-unread'}><span className="notification-avatar" aria-hidden="true">{(item.actor?.displayName || item.actor?.username || '?').charAt(0)}</span><div className="notification-copy"><strong>{notificationSummary(item)}</strong><small>{new Date(item.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</small>
+        {actionable && <span className="notification-actions"><button className="notification-accept" disabled={busy} onClick={() => void respond(item, 'accept')}>Accept</button><button className="notification-decline" disabled={busy} onClick={() => void respond(item, 'decline')} aria-label={`Decline request from ${item.actor?.displayName || item.actor?.username || 'this person'}`}><X weight="bold" size={16} /></button></span>}
+        {(responses[item.id] || (item.action?.status !== 'pending' && item.action?.status)) && <span className="notification-response">{responses[item.id] || item.action.status.charAt(0).toUpperCase() + item.action.status.slice(1)}</span>}</div>
         {href ? <Link className="ghost" href={href} onClick={() => { if (!item.readAt) void mark(item.id); close(); }}>Open</Link>
           : !item.readAt && <button className="ghost" onClick={() => void mark(item.id)}>Mark read</button>}
       </li>;

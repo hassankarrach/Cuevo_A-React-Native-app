@@ -1,5 +1,5 @@
 import { useThemedStyles } from '../../theme/useThemedStyles';
-import { Text, View } from 'react-native';
+import { Linking, Text, View } from 'react-native';
 import UtilityPage from './UtilityPage';
 import { settingsStyles as baseStyles } from './settingsStyles';
 const topics = [
@@ -14,5 +14,7 @@ const topics = [
 export default function HelpScreen() {
   const styles = useThemedStyles(baseStyles);
 
-  return <UtilityPage title="Help & about">{topics.map(([title, body]) => <View key={title} style={[styles.card, styles.form]}><Text style={styles.heading}>{title}</Text><Text style={styles.note}>{body}</Text></View>)}</UtilityPage>;
+  return <UtilityPage title="Help & about">{topics.map(([title, body]) => <View key={title} style={[styles.card, styles.form]}><Text style={styles.heading}>{title}</Text><Text style={styles.note}>{body}</Text></View>)}
+    <Text accessibilityRole="link" style={styles.note} onPress={() => { void Linking.openURL('https://icons8.com/icons/glassmorphism'); }}>Menu and navigation icons by Icons8</Text>
+  </UtilityPage>;
 }

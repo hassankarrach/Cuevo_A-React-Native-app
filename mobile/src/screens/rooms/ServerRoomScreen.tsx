@@ -1,3 +1,4 @@
+import { useNotifications } from '../../state/NotificationsContext';
 import { useActionAlert } from '../../components/ActionAlerts';
 import { createOperationId } from '../../api/operationId';
 import { useFocusEffect } from 'expo-router';
@@ -8,7 +9,8 @@ import { loadRoomPlayback, updateRoomPlayback, type PlaybackAction, type RoomPla
 import { searchPlaylistSongs } from '../../api/playlistSongs';
 import { parseSocialProfile } from '../../api/profileSocial';
 import SongPickerModal from '../../components/SongPickerModal';
-import type { RoomDetail } from '../../api/roomLifecycle';
+import { RoomApi, type RoomDetail } from '../../api/roomLifecycle';
+import type { RoomActivityEvent } from './components/RoomActivity';
 import { useAuth } from '../../state/AuthContext';
 import { useServerRooms } from '../../state/ServerRoomsContext';
 import { useLocalProfile } from '../../state/ProfileContext';
@@ -17,17 +19,27 @@ import { showToast } from '../../utils/toast';
 import InvitePeopleModal from '../../components/InvitePeopleModal';
 import RoomPage from './RoomPage';
 import RoomAudiusPlayer from './components/RoomAudiusPlayer';
+import RoomPageSkeleton from './components/RoomPageSkeleton';
 import type { ParticipantProfile } from './components/RoomParticipants';
 import EditRoomModal from './components/EditRoomModal';
 import RoomDiscoveryModal from './components/RoomDiscoveryModal';
 import RoomCodeModal from './components/RoomCodeModal';
 import type { Playback } from '../../state/roomQueue';
 
+function activityEvent(item: { eventId: string; type: string; occurredAt: string }): RoomActivityEvent {
+  const labels: Record<string, string> = { 'room.created': 'Room created', 'room.updated': 'Room details changed', 'room.ended': 'Room ended', 'room.member.joined': 'Someone joined', 'room.member.left': 'Someone left', 'room.invitation.updated': 'Invitation updated', 'room.queue.updated': 'Queue changed', 'room.playback.updated': 'Playback changed' };
+  return { id: item.eventId, message: labels[item.type] ?? 'Room activity', timestamp: Date.parse(item.occurredAt), icon: 'radio' };
+}
+
 export default function ServerRoomScreen({ id }: { id: string }) {
   const showAlert = useActionAlert();
   const { account } = useAuth(), { profile } = useLocalProfile();
   const { request, loadRoom, join, leave, end, update, busy, recordAction } = useServerRooms();
   const [room, setRoom] = useState<RoomDetail | null>(null);
+  const [activity, setActivity] = useState<RoomActivityEvent[]>([]);
+  const [activityError, setActivityError] = useState('');
+  const [activityCursor, setActivityCursor] = useState<string | null>(null);
+  const activityPending = useRef(false);
   const [people, setPeople] = useState<Record<string, ParticipantProfile>>({});
   const [error, setError] = useState('');
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -68,6 +80,9 @@ export default function ServerRoomScreen({ id }: { id: string }) {
       if (!isCurrent()) return;
       setRoom(data);
       setError('');
+      void new RoomApi(request, createOperationId).activity(id).then(page => {
+        if (isCurrent()) { setActivity(page.items.map(activityEvent)); setActivityCursor(page.nextCursor); setActivityError(''); }
+      }).catch(cause => { if (isCurrent()) setActivityError(cause instanceof Error ? cause.message : 'Could not load room activity.'); });
 
       const ids = [...new Set([data.hostAccountId, ...data.participants.map(person => person.accountId)])];
       void Promise.all(ids.map(async participantId => {
@@ -109,6 +124,13 @@ export default function ServerRoomScreen({ id }: { id: string }) {
       throw cause;
     }
   }, [id, loadRoom, request, account?.id, profile.displayName, profile.avatarUri]);
+  const moreActivity = async () => {
+    if (!activityCursor || activityPending.current) return;
+    activityPending.current = true;
+    try { const page = await new RoomApi(request, createOperationId).activity(id, activityCursor); if (active.current) { setActivity(current => [...current, ...page.items.filter(item => !current.some(existing => existing.id === item.eventId)).map(activityEvent)]); setActivityCursor(page.nextCursor); setActivityError(''); } }
+    catch (cause) { if (active.current) setActivityError(cause instanceof Error ? cause.message : 'Could not load room activity.'); }
+    finally { activityPending.current = false; }
+  };
   useFocusEffect(useCallback(() => {
     active.current = true;
     let focused = true;
@@ -124,7 +146,11 @@ export default function ServerRoomScreen({ id }: { id: string }) {
   }, [reload, recordAction]));
   const watchRoom = focused && room?.status === 'active';
   const queueRevision = queue?.revision;
-  const roomEventsConnected = useResourceEvents('room', id, watchRoom ? queueRevision ?? room.revision : undefined, reload);
+  const { refresh: refreshNotifications } = useNotifications();
+  const onRoomEvent = useCallback(async () => {
+    await Promise.all([reload(), refreshNotifications()]);
+  }, [reload, refreshNotifications]);
+  const roomEventsConnected = useResourceEvents('room', id, watchRoom ? queueRevision ?? room.revision : undefined, onRoomEvent);
   const watchGuestPlayback = watchRoom && !room.permissions.canManage;
   useEffect(() => {
     if (!watchRoom || roomEventsConnected) return;
@@ -245,12 +271,13 @@ export default function ServerRoomScreen({ id }: { id: string }) {
   };
   const audio = hostStream && currentEntry && <RoomAudiusPlayer key={hostStream.transitionId} request={request} songId={currentEntry.songId}
     snapshot={hostStream} seek={seek} onEvent={runPlayback} onProgress={onProgress} />;
+  if (!room && !error) return <RoomPageSkeleton />;
   return <RoomPage
     audio={Platform.OS === 'web' ? audio : undefined}
-    room={{ name: room?.name ?? 'Room', host: room?.hostAccountId === account?.id ? 'You' : people[room?.hostAccountId ?? '']?.displayName ?? 'Host', genres: '', participants: room?.participantsCount ?? 0, visibility: room?.visibility }}
+    room={{ name: room?.name ?? 'Room', host: room?.hostAccountId === account?.id ? 'You' : people[room?.hostAccountId ?? '']?.displayName ?? 'Host', genres: room?.genre ?? '', participants: room?.participantsCount ?? 0, visibility: room?.visibility }}
     playback={playback} role={room?.viewerRole === 'member' ? 'participant' : room?.viewerRole ?? 'visitor'}
-    participantIds={room?.participants.map(person => person.accountId) ?? []} hostId={room?.hostAccountId} people={people} activity={[]}
-    notice={error || (!room ? 'Loading room…' : undefined)} onRetry={error ? () => { void reload().catch(() => undefined); } : undefined}
+    participantIds={room?.participants.map(person => person.accountId) ?? []} hostId={room?.hostAccountId} people={people} activity={activity} activityError={activityError} onActivityRetry={() => { void reload().catch(() => undefined); }} onActivityMore={activityCursor ? () => { void moreActivity(); } : undefined}
+    notice={error || undefined} onRetry={error ? () => { void reload().catch(() => undefined); } : undefined}
     queueLoading={!queue && !queueError} queueError={queueError} onQueueRetry={() => { void reload().catch(() => undefined); }}
     playbackStatus={snapshot?.status} playbackError={playbackError}
     onToggle={canControl ? () => runPlayback(snapshot, {

@@ -5,8 +5,9 @@ export type RoomRequest = (path: string, options?: Omit<RequestOptions, 'accessT
 export type RoomParticipant = { accountId: string; role: 'host' | 'member'; joinedAt: string };
 export type RoomDetail = ServerRoom & { participants: RoomParticipant[] };
 export type RoomInvitation = { id: string; roomId: string; inviteeAccountId: string; inviterAccountId: string; status: 'pending' | 'accepted' | 'declined' | 'revoked'; createdAt: string; updatedAt: string };
-export type RoomDetails = { name: string; description: string; visibility: 'public' | 'private' };
+export type RoomDetails = { name: string; description: string; visibility: 'public' | 'private'; genre?: string | null };
 export type RoomJoinCode = { roomId: string; code: string; expiresAt: string };
+export type RoomActivityItem = { eventId: string; type: string; revision: string; occurredAt: string; actorAccountId: string | null };
 const invalid = () => new ApiError('The service returned an invalid room response. Refresh and review before trying again.', 'INVALID_RESPONSE', 200);
 const object = (value: unknown): Record<string, unknown> => { if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid(); return value as Record<string, unknown>; };
 const id = (value: unknown): string => { if (typeof value !== 'string' || !isServerRoomId(value)) throw invalid(); return value; };
@@ -48,10 +49,10 @@ export async function lookupNearbyRoom(request: RoomRequest, identifier: string)
 
 export class RoomApi {
   constructor(private request: RoomRequest, private operationId: () => string) {}
-  async list(query = '') {
+  async list(query = '', genre = '') {
     const rooms: ServerRoom[] = [], seen = new Set<string>(); let cursor: string | null = null;
     do {
-      const data = object(await this.request(`/api/v1/rooms?limit=50&q=${encodeURIComponent(query.trim())}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`));
+      const data = object(await this.request(`/api/v1/rooms?limit=50&q=${encodeURIComponent(query.trim())}${genre ? `&genre=${encodeURIComponent(genre)}` : ''}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`));
       if (!Array.isArray(data.items) || (data.nextCursor !== null && typeof data.nextCursor !== 'string')) throw invalid();
       for (const item of data.items) { const room = snapshot(item); if (!rooms.some(current => current.id === room.id)) rooms.push(room); }
       cursor = data.nextCursor as string | null;
@@ -60,9 +61,11 @@ export class RoomApi {
     } while (cursor);
     return rooms;
   }
+  async genres(): Promise<string[]> { const data = object(await this.request('/api/v1/rooms/genres')); if (!Array.isArray(data.items) || !data.items.every(item => typeof item === 'string' && item.length > 0)) throw invalid(); return data.items as string[]; }
   async get(roomId: string) { return parseRoomDetail(await this.request(`/api/v1/rooms/${id(roomId)}`), roomId); }
-  async create(name: string, visibility: 'public' | 'private') {
-    return parseRoomDetail(await this.request('/api/v1/rooms', { method: 'POST', body: { name: name.trim(), visibility, voteEligibility: 'everyone', operationId: this.operationId() } }));
+  async activity(roomId: string, beforeRevision?: string) { const data = object(await this.request(`/api/v1/rooms/${id(roomId)}/activity?limit=20${beforeRevision ? `&beforeRevision=${encodeURIComponent(beforeRevision)}` : ''}`)); if (!Array.isArray(data.items) || (data.nextCursor !== null && typeof data.nextCursor !== 'string')) throw invalid(); const items = data.items.map(value => { const item = object(value); id(item.eventId); if (item.resourceId !== roomId || typeof item.type !== 'string' || !/^[1-9][0-9]*$/.test(String(item.revision)) || !date(item.occurredAt) || (item.actorAccountId !== null && !isServerRoomId(String(item.actorAccountId)))) throw invalid(); return item as RoomActivityItem; }); return { items, nextCursor: data.nextCursor as string | null }; }
+  async create(name: string, visibility: 'public' | 'private', genre?: string | null) {
+    return parseRoomDetail(await this.request('/api/v1/rooms', { method: 'POST', body: { name: name.trim(), visibility, genre: genre || null, voteEligibility: 'everyone', operationId: this.operationId() } }));
   }
   private permit(room: ServerRoom, permission: keyof ServerRoom['permissions']) {
     if (room.status !== 'active' || !room.permissions[permission]) throw new Error('You do not have permission to make this room change.');
@@ -71,7 +74,7 @@ export class RoomApi {
     this.permit(room, permission);
     return snapshot(await this.request(`/api/v1/rooms/${id(room.id)}${suffix}`, { method, body: { ...fields, expectedRevision: room.revision, operationId: this.operationId() } }), room.id);
   }
-  update(room: ServerRoom, details: RoomDetails) { return this.mutate(room, '', 'canManage', { name: details.name.trim(), description: details.description.trim(), visibility: details.visibility }, 'PATCH'); }
+  update(room: ServerRoom, details: RoomDetails) { return this.mutate(room, '', 'canManage', { name: details.name.trim(), description: details.description.trim(), visibility: details.visibility, ...(details.genre !== undefined ? { genre: details.genre || null } : {}) }, 'PATCH'); }
   join(room: ServerRoom) { return this.mutate(room, '/join', 'canJoin'); }
   leave(room: ServerRoom) { return this.mutate(room, '/leave', 'canLeave'); }
   end(room: ServerRoom) { return this.mutate(room, '/end', 'canManage'); }
@@ -83,6 +86,7 @@ export class RoomApi {
     return snapshot(data.room);
   }
   async invitations() { const data = object(await this.request('/api/v1/rooms/invitations')); if (!Array.isArray(data.items)) throw invalid(); return data.items.map(parseRoomInvitation); }
+  async outgoing(roomId: string) { const data = object(await this.request(`/api/v1/rooms/${id(roomId)}/invitations`)); if (!Array.isArray(data.items)) throw invalid(); return data.items.map(value => { const invitation = parseRoomInvitation(value); if (invitation.roomId !== roomId || invitation.status !== 'pending') throw invalid(); return invitation; }); }
   private invitation(value: unknown, roomId: string, status: RoomInvitation['status'], invitationId?: string, recipientId?: string) {
     const result = parseRoomInvitation(value);
     if (result.roomId !== roomId || result.status !== status || (invitationId && result.id !== invitationId) || (recipientId && result.inviteeAccountId !== recipientId)) throw invalid();
@@ -98,7 +102,9 @@ export class RoomApi {
   }
   async respond(invitation: RoomInvitation, response: 'accepted' | 'declined') {
     // Room responses are recipient-scoped and do not require reading a private room first.
-    return this.invitation(await this.request(`/api/v1/rooms/invitations/${id(invitation.id)}/respond`, { method: 'POST', body: { response } }), invitation.roomId, response, invitation.id, invitation.inviteeAccountId);
+    const fresh = (await this.invitations()).find(item => item.id === invitation.id);
+    if (!fresh || fresh.status !== 'pending') throw new Error('This invitation is no longer pending.');
+    return this.invitation(await this.request(`/api/v1/rooms/invitations/${id(fresh.id)}/respond`, { method: 'POST', body: { response } }), fresh.roomId, response, fresh.id, fresh.inviteeAccountId);
   }
   async enableDiscovery(room: ServerRoom) {
     this.permit(room, 'canManage');

@@ -12,6 +12,7 @@ import { PlaylistsProvider } from '../state/PlaylistsContext';
 import { BillingProvider } from '../state/BillingContext';
 import { SettingsProvider } from '../state/SettingsContext';
 import { NotificationsProvider } from '../state/NotificationsContext';
+import { AccountEvents } from '../state/AccountEvents';
 import { FriendshipsProvider } from '../state/FriendshipsContext';
 import { ProfileProvider } from '../state/ProfileContext';
 import { ToastViewport } from '../components/AppToast';
@@ -52,6 +53,7 @@ function AccountProviders() {
   const routes = <Stack screenOptions={{ headerShown: false }} />;
   return <SettingsProvider key={account?.id ?? 'signed-out'}><BillingProvider><ProfileProvider><FriendshipsProvider>
     <ServerRoomsProvider><MockRoomsProvider><PlaylistsProvider><NotificationsProvider>
+      <AccountEvents />
       {Platform.OS === 'web' ? <View style={[styles.webCanvas, { backgroundColor: colors.canvas }]}><View style={styles.webContent}>{routes}</View></View> : routes}
     </NotificationsProvider></PlaylistsProvider></MockRoomsProvider></ServerRoomsProvider>
   </FriendshipsProvider></ProfileProvider></BillingProvider></SettingsProvider>;

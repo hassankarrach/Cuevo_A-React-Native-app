@@ -8,7 +8,7 @@ const source = fs.readFileSync(path.join(__dirname, '../src/api/serverRooms.ts')
 const mod = { exports: {} };
 new Function('module', 'exports', ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(mod, mod.exports);
 const { parseServerRoom, mergeServerRoom, isServerRoomId } = mod.exports;
-const room = { id: '349e34fc-1686-401a-9ec2-c2569c1952ef', hostAccountId: '11111111-1111-4111-8111-111111111111', name: 'test', description: '', visibility: 'public', status: 'active', revision: '1', participantsCount: 1, viewerRole: 'host', permissions: { canRead: true, canJoin: false, canLeave: false, canManage: true, canInvite: true, canVote: true } };
+const room = { id: '349e34fc-1686-401a-9ec2-c2569c1952ef', hostAccountId: '11111111-1111-4111-8111-111111111111', name: 'test', description: '', genre: null, visibility: 'public', status: 'active', revision: '1', participantsCount: 1, viewerRole: 'host', permissions: { canRead: true, canJoin: false, canLeave: false, canManage: true, canInvite: true, canVote: true } };
 test('server creation snapshots preserve real room identity and displayed fields', () => {
   const parsed = parseServerRoom(room);
   const stored = mergeServerRoom({}, parsed);

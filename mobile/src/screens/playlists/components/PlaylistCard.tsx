@@ -1,3 +1,4 @@
+import ProfilePhoto from '../../../components/ProfilePhoto';
 import { useAppColors, type AppColors } from '../../../theme/useAppColors';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
@@ -32,8 +33,8 @@ export default function PlaylistCard({ playlist: source }: { playlist: Playlist 
         <View style={styles.footer}>
           <View style={styles.avatars}>
             {avatarColors.slice(0, Math.min(3, playlist.collaborators)).map((backgroundColor, index) => (
-              <View key={backgroundColor} style={[styles.avatar, { backgroundColor }, index > 0 && styles.overlap]}>
-                <Ionicons name="person" size={11} color={colors.textSecondary} accessible={false} />
+              <View key={source.collaboratorIds[index]} style={[styles.avatar, { backgroundColor }, index > 0 && styles.overlap]}>
+                <ProfilePhoto accountId={source.collaboratorIds[index]}><Ionicons name="person" size={11} color={colors.textSecondary} accessible={false} /></ProfilePhoto>
               </View>
             ))}
             {playlist.collaborators > 3 && <View style={[styles.remaining, styles.overlap]}>
@@ -53,7 +54,7 @@ const makeStyles = (colors: AppColors) => StyleSheet.create({
   metadata: { fontFamily: fonts.regular, fontSize: 11, lineHeight: 16, color: colors.textSecondary },
   footer: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 3 },
   avatars: { flexDirection: 'row', alignItems: 'center' },
-  avatar: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
+  avatar: { overflow: 'hidden', width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   overlap: { marginLeft: -6 },
   remaining: { minWidth: 26, height: 22, borderRadius: 11, borderWidth: 2, borderColor: colors.surface, paddingHorizontal: 4, backgroundColor: colors.mutedSurface, alignItems: 'center', justifyContent: 'center' },
   remainingText: { fontFamily: fonts.semibold, fontSize: 9, color: colors.textSecondary },

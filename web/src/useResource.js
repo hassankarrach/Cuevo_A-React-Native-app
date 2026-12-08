@@ -17,7 +17,6 @@ export function useResource(service, accountId, id, resource = 'room') {
     let pending;
     let requested = false;
     let revision;
-    let connectedBefore = false;
     let delay = 1000;
     const resourceUrl = `${apiUrl.replace(/^http/i, 'ws')}/api/v1/${resource}s/${id}/events`;
 
@@ -56,8 +55,7 @@ export function useResource(service, accountId, id, resource = 'room') {
       try {
         const accessToken = await session.getSocketToken(accountId);
         if (stopped || document.hidden || !revision || connection) return;
-        const cursor = connectedBefore ? `?afterRevision=${revision}` : '';
-        const socket = new WebSocket(resourceUrl + cursor);
+        const socket = new WebSocket(`${resourceUrl}?afterRevision=${encodeURIComponent(revision)}`);
         connection = socket;
         expectEvent(socket);
         socket.onopen = () => socket.send(JSON.stringify({ type: 'auth', accessToken }));
@@ -68,7 +66,6 @@ export function useResource(service, accountId, id, resource = 'room') {
           const resourceEvent = message?.resourceId === id && message.resourceType === resource
             && typeof message.type === 'string' && message.type.startsWith(`${resource}.`);
           if (message?.type !== 'heartbeat' && !resourceEvent) return;
-          connectedBefore = true;
           setLive(true);
           delay = 1000;
           expectEvent(socket);

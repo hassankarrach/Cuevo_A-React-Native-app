@@ -1,3 +1,4 @@
+import PublicProfile from './PublicProfile';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/router';
@@ -6,7 +7,10 @@ import {
   MagnifyingGlass, MusicNote, Pause, Play, Playlist, SkipForward, ArrowClockwise, User, Users, X,
 } from '@phosphor-icons/react';
 import { apiUrl, createOperationId, roomService, session, updateRoomQueue } from './api';
+import { useProfileSearch } from '../../mobile/src/hooks/useProfileSearch';
 import { useResource } from './useResource';
+import { useAccountEvents } from './useAccountEvents';
+import { InvitationInbox, InvitePeople } from './Invitations';
 import { Home, PlaylistsList, RoomsList } from './Home';
 import PlaylistDetail from './PlaylistDetail';
 import { AccountMenu, Help, Notifications, Profile, Settings, Sheet } from './Account';
@@ -16,7 +20,7 @@ import { AccountBadges, PlusPage } from './Plus';
 import { useSongDetails } from './songDetails';
 import mascot from '../../mobile/assets/avatars/cuevo-mascot.png';
 import wordmark from '../../mobile/assets/brand/cuevo-flow-wordmark.png';
-import welcomeArt from '../../mobile/assets/illustrations/cuevo-welcome-art.png';
+import AuthLayout from './AuthLayout';
 
 
 const displayTime = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
@@ -49,14 +53,7 @@ function Login() {
     }
   }
 
-  return <main className="login">
-    <section className="login-art">
-      <Brand />
-      <div className="login-illustration"><img src={welcomeArt.src} alt="" /></div>
-      <p>Your music.<br />Better together.</p>
-    </section>
-    <section className="login-panel">
-      <div className="login-card">
+  return <AuthLayout>
         <h1>Log in</h1>
         <p>Build shared playlists and vote for what plays next.</p>
         <form onSubmit={signIn}>
@@ -70,24 +67,26 @@ function Login() {
           {error && <p role="alert" className="error">{error}</p>}
           <button className="primary" disabled={busy || !apiUrl}>{busy ? 'Signing in…' : 'Log in'}<ArrowRight weight="bold" size={18} /></button>
         </form>
-      </div>
-    </section>
-  </main>;
+        <p className="auth-switch">New to Cuevo? <Link className="text-button" href="/signup">Sign up</Link></p>
+  </AuthLayout>;
 }
 
-function useCollection(load, query, enabled = true) {
+function useCollection(load, query, enabled = true, version = 0) {
   const [state, setState] = useState({ items: [], loading: true, error: '' });
   const [attempt, setAttempt] = useState(0);
+  const previous = useRef({ load, query, enabled });
   useEffect(() => {
     if (!enabled) return;
     let active = true;
-    setState({ items: [], loading: true, error: '' });
+    const changedQuery = previous.current.load !== load || previous.current.query !== query || !previous.current.enabled;
+    previous.current = { load, query, enabled };
+    setState(current => changedQuery ? { items: [], loading: true, error: '' } : { ...current, loading: current.items.length === 0, error: '' });
     const timer = setTimeout(() => {
       load(query).then(items => { if (active) setState({ items, loading: false, error: '' }); })
         .catch(cause => { if (active) setState({ items: [], loading: false, error: formatError(cause) }); });
     }, query ? 250 : 0);
     return () => { active = false; clearTimeout(timer); };
-  }, [load, query, attempt, enabled]);
+  }, [load, query, attempt, enabled, version]);
   return { ...state, retry: () => setAttempt(value => value + 1) };
 }
 
@@ -97,42 +96,47 @@ const navigation = [
   { page: 'playlists', label: 'Playlists', Icon: Playlist },
 ];
 
-function SearchPage({ changeSearch, query, loaders, service, accountId, profile }) {
+function SearchProfilePhoto({ person }) {
+  const [failedPhoto, setFailedPhoto] = useState(null);
+  if (person.avatarUri && person.avatarUri !== failedPhoto) {
+    return <img className="profile-result-avatar" src={person.avatarUri} alt="" onError={() => setFailedPhoto(person.avatarUri)} />;
+  }
+  const initials = person.displayName.trim().split(/\s+/u).slice(0, 2).map(word => Array.from(word)[0]).join('');
+  return <span className="profile-result-avatar" aria-hidden="true">{initials.toLocaleUpperCase()}</span>;
+}
+
+function SearchPage({ changeSearch, query, loaders, service, accountId, versions }) {
   const keyword = query.trim();
-  const rooms = useCollection(loaders.rooms, keyword, !!keyword);
-  const playlists = useCollection(loaders.playlists, keyword, !!keyword);
-  const loadPeople = useCallback(async () => {
-    const groups = await Promise.all(['friends', 'incoming', 'outgoing'].map(kind => service.profiles.list(kind)));
-    return [...new Map(groups.flat().map(person => [person.accountId, person])).values()];
-  }, [service]);
-  const people = useCollection(loadPeople, '', !!keyword);
-  const candidates = profile ? [{ ...profile, accountId }, ...people.items] : people.items;
-  const terms = keyword.toLowerCase().replace(/^@/, '').split(/\s+/);
-  const matches = candidates.filter(person => {
-    const name = [person.displayName, person.username].filter(Boolean).join(' ').toLowerCase();
-    return name && terms.every(term => name.includes(term));
-  });
+  const rooms = useCollection(loaders.rooms, keyword, !!keyword, versions.rooms);
+  const playlists = useCollection(loaders.playlists, keyword, !!keyword, versions.playlists);
+  const people = useProfileSearch(service.profiles, keyword);
+  const loading = rooms.loading || playlists.loading || people.loading;
+  const failures = [['Profiles', people.error, people.load], ['Rooms', rooms.error, rooms.retry], ['Playlists', playlists.error, playlists.retry]].filter(([, error]) => error);
+  const empty = !rooms.items.length && !playlists.items.length && !people.items.length;
   return <section className="search-page" aria-labelledby="search-heading">
-    <h1 id="search-heading" className="page-title">Search</h1>
+    <header className="search-header"><h1 id="search-heading" className="page-title">Search</h1>
     <form className="navbar-search" role="search" onSubmit={event => event.preventDefault()}>
             <MagnifyingGlass weight="bold" size={18} />
             <input autoFocus type="search" aria-label="Search Cuevo" placeholder="Search rooms, playlists, and profiles" maxLength={100} value={query} onChange={event => changeSearch(event.target.value)} />
-          </form>
-    {keyword ? <>
-      <p className="muted">Results for “{keyword}”</p>
-      <section aria-label="Profile results">
+    </form></header>
+    {keyword && <div className="search-results">
+      {loading && <p className="muted" role="status">Searching…</p>}
+      {failures.map(([label, error, retry]) => <p key={label} role="alert">{label}: {error} <button className="text-button" onClick={retry}>Retry</button></p>)}
+      {!loading && !failures.length && empty && <p role="status">No matches for “{keyword}”.</p>}
+      {people.items.length > 0 && <section className="profile-results" aria-label="Profile results">
         <h2>Profiles</h2>
-        <p className="muted">Your profile, friends, and pending friend requests.</p>
-        {matches.length > 0 && <ul>{matches.map(person => <li key={person.accountId}>
-          <strong>{person.displayName}</strong>{person.username && <span> @{person.username}</span>}
-        </li>)}</ul>}
-        {people.loading && <p role="status">Loading profiles…</p>}
-        {people.error && <p role="alert">{people.error} <button className="text-button" onClick={people.retry}>Retry</button></p>}
-        {!people.loading && !people.error && !matches.length && <p>No matching profiles.</p>}
-      </section>
-      <RoomsList {...rooms} />
-      <PlaylistsList {...playlists} service={service} accountId={accountId} />
-    </> : <p className="muted">Search for rooms, playlists, or profiles by name.</p>}
+        <ul className="profile-result-list">{people.items.map(person => <li key={person.accountId}>
+          <Link className="profile-result-row" href={{ pathname: '/profile/[id]', query: { id: person.accountId, q: query } }}>
+            <SearchProfilePhoto person={person} />
+            <span className="profile-result-name"><strong>{person.displayName}</strong><small>@{person.username}</small></span>
+            <ArrowRight weight="bold" size={18} aria-hidden="true" />
+          </Link>
+        </li>)}</ul>
+        {people.more && !people.error && <button className="text-button" disabled={people.loading} onClick={people.load}>Load more profiles</button>}
+      </section>}
+      {rooms.items.length > 0 && <RoomsList {...rooms} />}
+      {playlists.items.length > 0 && <PlaylistsList {...playlists} service={service} accountId={accountId} />}
+    </div>}
   </section>;
 }
 
@@ -153,11 +157,21 @@ function Workspace({ account }) {
   const [profileState, setProfileState] = useState('loading');
   const [sheet, setSheet] = useState('');
   const [unread, setUnread] = useState(0);
+  const [versions, setVersions] = useState({ notifications: 0, rooms: 0, playlists: 0 });
+  const [friendshipVersion, setFriendshipVersion] = useState(0);
   const [plan, setPlan] = useState(null);
   const [dark, setDark] = useState(() => localStorage.getItem('cuevo.appearance') === 'dark');
   const keyword = query.trim();
-  const rooms = useCollection(loaders.rooms, route.page === 'rooms' ? keyword : '');
-  const playlists = useCollection(loaders.playlists, route.page === 'playlists' ? keyword : '');
+  const rooms = useCollection(loaders.rooms, route.page === 'rooms' ? keyword : '', true, versions.rooms);
+  const playlists = useCollection(loaders.playlists, route.page === 'playlists' ? keyword : '', true, versions.playlists);
+  useAccountEvents(account.id, streams => {
+    setVersions(current => {
+      const next = { ...current };
+      streams.forEach(stream => { next[stream]++; });
+      return next;
+    });
+    if (streams.includes('notifications')) setFriendshipVersion(value => value + 1);
+  });
   const searchOpen = route.page === 'search';
   const collectionSearch = <label className="search collection-search">
     <MagnifyingGlass weight="bold" size={18} />
@@ -185,6 +199,11 @@ function Workspace({ account }) {
     void service.notifications.count().then(count => { if (active) setUnread(count); }).catch(() => undefined);
     return () => { active = false; };
   }, [service]);
+  useEffect(() => {
+    let active = true;
+    void service.notifications.count().then(count => { if (active) setUnread(count); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [service, versions.notifications]);
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     try { localStorage.setItem('cuevo.appearance', dark ? 'dark' : 'light'); } catch { /* Browser storage may be unavailable. */ }
@@ -223,16 +242,17 @@ function Workspace({ account }) {
       </div>
     </header>
     {sheet === 'account' && <AccountMenu close={() => setSheet('')} dark={dark} toggleTheme={() => setDark(value => !value)} logOut={signOut} />}
-    {sheet === 'notifications' && <Notifications service={service} close={() => setSheet('')} updateCount={setUnread} />}
+    {sheet === 'notifications' && <Notifications service={service} refreshVersion={versions.notifications} close={() => setSheet('')} updateCount={setUnread} onFriendshipChanged={() => setFriendshipVersion(value => value + 1)} />}
     <main className="main-content">
-      {route.page === 'profile' && <Profile profileState={profileState} setupComplete={account.profileCompleted} service={service} profile={profile} reload={reloadProfile} />}
+      {router.pathname === '/profile/[id]' && typeof route.id === 'string' && <PublicProfile key={route.id} id={route.id} service={service} query={route.query} friendshipVersion={friendshipVersion} />}
+      {router.pathname === '/profile' && <Profile profileState={profileState} setupComplete={account.profileCompleted} service={service} profile={profile} reload={reloadProfile} />}
       {route.page === 'settings' && <Settings service={service} profile={profile} reload={reloadProfile} />}
       {route.page === 'help' && <Help />}
       {route.page === 'subscription' && <PlusPage plan={plan} />}
       {route.page === 'home' && <Home service={service} rooms={rooms} playlists={playlists} accountId={account.id} />}
-      {searchOpen && <SearchPage profile={profile} changeSearch={changeSearch} query={route.query} loaders={loaders} service={service} accountId={account.id} />}
-      {route.page === 'rooms' && <RoomsList {...rooms} controls={collectionSearch} />}
-      {route.page === 'playlists' && <PlaylistsList {...playlists} service={service} accountId={account.id} controls={collectionSearch} />}
+      {searchOpen && <SearchPage changeSearch={changeSearch} query={route.query} loaders={loaders} service={service} accountId={account.id} versions={versions} />}
+      {route.page === 'rooms' && <><InvitationInbox kind="room" service={service} version={versions.rooms} onChanged={rooms.retry} /><RoomsList {...rooms} controls={collectionSearch} /></>}
+      {route.page === 'playlists' && <><InvitationInbox kind="playlist" service={service} version={versions.playlists} onChanged={playlists.retry} /><PlaylistsList {...playlists} service={service} accountId={account.id} controls={collectionSearch} /></>}
       {route.page === 'room' && <><Link className="back-link" href="/rooms"><ArrowLeft weight="bold" size={18} /> Rooms</Link><Room key={route.id} account={account} service={service} id={route.id} /></>}
       {route.page === 'playlist' && <><Link className="back-link" href="/playlists"><ArrowLeft weight="bold" size={18} /> Playlists</Link><PlaylistDetail key={route.id} accountId={account.id} service={service} id={route.id} /></>}
     </main>
@@ -341,6 +361,7 @@ function Room({ account, service, id }) {
   return <>
     <header className="room-title-bar">
       <h1>{room.name}{room.visibility === 'private' && <LockSimple weight="fill" size={17} />}</h1>
+      {active && room.permissions.canInvite && <InvitePeople kind="room" snapshot={room} service={service} onChanged={refresh} />}
       {active && room.permissions.canJoin && <button className="primary room-action" disabled={busy} onClick={() => void mutate(() => service.rooms.join(room))}>Join room <ArrowRight weight="bold" size={17} /></button>}
       {active && room.permissions.canLeave && <button className="ghost room-action" disabled={busy} onClick={() => void mutate(() => service.rooms.leave(room))}><DoorOpen weight="fill" size={17} /> Leave</button>}
     </header>

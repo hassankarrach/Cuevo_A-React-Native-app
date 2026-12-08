@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, LockSimple, MusicNote, Plus, Trash } from '@phospho
 import { useResource } from './useResource';
 import { useSongDetails } from './songDetails';
 import { PlaylistCover } from './Home';
+import { InvitePeople } from './Invitations';
 
 export default function PlaylistDetail({ accountId, service, id }) {
   const reader = useMemo(() => ({ read: playlistId => service.playlists.get(playlistId) }), [service]);
@@ -70,7 +71,7 @@ export default function PlaylistDetail({ accountId, service, id }) {
     </section>
     {playlist.description && <p className="playlist-description">{playlist.description}</p>}
     <section className="playlist-collaborators">
-      <h2>Collaborators</h2>
+      <div className="invite-heading"><h2>Collaborators</h2>{playlist.permissions.canManage && <InvitePeople kind="playlist" snapshot={playlist} service={service} onChanged={refresh} />}</div>
       <ul>{memberKey.split(',').map(memberId => {
         const name = memberId === accountId ? 'You' : people[memberId] || (memberId === playlist.ownerAccountId ? 'Creator' : 'Collaborator');
         return <li key={memberId}><span className="avatar">{name[0]?.toUpperCase()}</span>{name}</li>;

@@ -40,9 +40,9 @@ export default function RoomListeners({ total, avatars = [], participantIds = []
 const makeStyles = (colors: AppColors) => StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 'auto', minHeight: 26 },
   stack: { flexDirection: 'row', alignItems: 'center' },
-  avatar: { width: 25, height: 25, borderRadius: 13, borderWidth: 2, borderColor: colors.surface, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  avatar: { width: 25, height: 25, borderRadius: 13, borderWidth: 2, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   photo: { width: '100%', height: '100%' },
   overlap: { marginLeft: -7 },
-  remaining: { minWidth: 30, height: 25, paddingHorizontal: 4, borderRadius: 13, borderWidth: 2, borderColor: colors.surface, backgroundColor: colors.mutedSurface, alignItems: 'center', justifyContent: 'center' },
+  remaining: { minWidth: 30, height: 25, paddingHorizontal: 4, borderRadius: 13, borderWidth: 2, borderColor: '#FFFFFF', backgroundColor: colors.mutedSurface, alignItems: 'center', justifyContent: 'center' },
   remainingText: { fontFamily: fonts.semibold, fontSize: 9, color: colors.textSecondary },
 });

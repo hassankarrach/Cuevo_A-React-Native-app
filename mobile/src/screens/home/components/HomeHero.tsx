@@ -6,6 +6,7 @@ import { type ComponentType, type ReactElement } from 'react';
 import { Image, Pressable, StyleSheet, Text, View, type ViewProps } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { colors } from '../../../theme/colors';
+import { useAppColors } from '../../../theme/useAppColors';
 import { fonts } from '../../../theme/fonts';
 
 const homeBannerPath = 'M0 65 Q0 59 5 54 L54 5 Q59 0 67 0 H334 Q360 0 360 26 V145 Q360 164 340 164 H291 Q283 164 277 170 L264 183 Q258 190 248 190 H26 Q0 190 0 164 Z';
@@ -23,6 +24,8 @@ const artworkLayout = {
 
 export default function HomeHero() {
   const styles = useThemedStyles(baseStyles);
+  const appColors = useAppColors();
+  const buttonText = appColors.dark ? '#FFFFFF' : '#171717';
 
   return <View style={styles.banner}>
     <MaskedView pointerEvents="none" accessible={false} accessibilityElementsHidden style={StyleSheet.absoluteFill}
@@ -45,9 +48,9 @@ export default function HomeHero() {
         <Text accessibilityRole="header" style={styles.heading}>Make room{'\n'}for more music.</Text>
       </View>
       <View style={styles.actionRow}>
-        <Pressable onPress={() => router.push('/subscription')} accessibilityRole="button" accessibilityLabel="Explore Cuevo Plus, 99 DH" style={({ pressed }) => [styles.cta, pressed && styles.ctaPressed]}>
-          <Text style={styles.ctaLabel}>Explore Plus</Text>
-          <Ionicons name="arrow-forward" size={17} color="#9A351D" accessible={false} />
+        <Pressable onPress={() => router.push('/subscription')} accessibilityRole="button" accessibilityLabel="Explore Cuevo Plus, 99 DH" style={({ pressed }) => [styles.cta, { backgroundColor: appColors.dark ? '#242424' : '#FFF8EC' }, pressed && styles.ctaPressed]}>
+          <Text style={[styles.ctaLabel, { color: buttonText }]}>Explore Plus</Text>
+          <Ionicons name="arrow-forward" size={17} color={buttonText} accessible={false} />
         </Pressable>
         <Text style={styles.price}>99 DH</Text>
       </View>

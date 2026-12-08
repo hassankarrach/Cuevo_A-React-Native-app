@@ -32,22 +32,25 @@ export default function RoomsScreen() {
 
   const insets = useSafeAreaInsets();
   const [query, changeQuery] = useState(''), [searching, setSearching] = useState(false), [resultIds, setResultIds] = useState<string[]>([]), [searchError, setSearchError] = useState(''), [attempt, setAttempt] = useState(0);
-  const { loading: initialLoading, refresh, searchRooms, invitations, loadInvitations, respondInvitation } = useServerRooms();
+  const { loading: initialLoading, refresh, searchRooms, loadGenres, invitations, loadInvitations, respondInvitation } = useServerRooms();
+  const [genres, setGenres] = useState<string[]>([]), [genreError, setGenreError] = useState('');
   const [invitationError, setInvitationError] = useState('');
+  const [genre, setGenre] = useState('all');
   const responding = useRef(false);
   useFocusEffect(useCallback(() => {
     void refresh();
+    void loadGenres().then(value => { setGenres(value); setGenreError(''); }).catch(cause => setGenreError(cause instanceof Error ? cause.message : 'Could not load genres.'));
     void loadInvitations().then(() => setInvitationError('')).catch(cause => setInvitationError(cause instanceof Error ? cause.message : 'Could not load invitations.'));
-  }, [refresh, loadInvitations]));
+  }, [refresh, loadGenres, loadInvitations]));
   useEffect(() => {
-    if (!query.trim()) return;
+    if (!query.trim() && genre === 'all') return;
     let active = true;
     const timer = setTimeout(() => {
-      void searchRooms(query).then(ids => { if (active) { setResultIds(ids); setSearchError(''); } }).catch(cause => { if (active) setSearchError(cause instanceof Error ? cause.message : 'Could not search rooms.'); }).finally(() => { if (active) setSearching(false); });
+      void searchRooms(query, genre === 'all' ? '' : genre).then(ids => { if (active) { setResultIds(ids); setSearchError(''); } }).catch(cause => { if (active) setSearchError(cause instanceof Error ? cause.message : 'Could not search rooms.'); }).finally(() => { if (active) setSearching(false); });
     }, 250);
     return () => { active = false; clearTimeout(timer); };
-  }, [query, searchRooms, attempt]);
-  const loading = initialLoading || (!!query.trim() && searching);
+  }, [query, genre, searchRooms, attempt]);
+  const loading = initialLoading || ((!!query.trim() || genre !== 'all') && searching);
   function changeSearch(value: string) { changeQuery(value); setSearching(!!value.trim()); setSearchError(''); }
   async function respond(invitation: RoomInvitation, response: 'accepted' | 'declined') {
     if (responding.current) return;
@@ -61,8 +64,6 @@ export default function RoomsScreen() {
   }
   const [sort, setSort] = useState<RoomSort>('default');
   const [sortOpen, setSortOpen] = useState(false);
-  const [genre, setGenre] = useState('all');
-  const genres = ['Music'];
   const hasFilters = sort !== 'default' || genre !== 'all';
   const [filterOpen, setFilterOpen] = useState(false);
   const closeFilters = () => { setSortOpen(false); setFilterOpen(false); };
@@ -87,7 +88,7 @@ export default function RoomsScreen() {
       {!!searchError && <Pressable accessibilityRole="button" onPress={() => { setSearching(true); setSearchError(''); setAttempt(value => value + 1); }}><Text accessibilityRole="alert" style={styles.optionText}>{searchError} Tap to retry.</Text></Pressable>}
       {!!invitationError && <Text accessibilityRole="alert" style={styles.optionText}>{invitationError}</Text>}
       {!query.trim() && invitations.map(invitation => <Pressable key={invitation.id} accessibilityRole="button" style={styles.option} onPress={() => review(invitation)}><Ionicons name="mail" size={20} color={colors.primary} /><Text style={styles.optionText}>Room invitation · Review</Text></Pressable>)}
-      {loading ? <RoomGridSkeleton /> : !searchError && <HomeRooms grid roomIds={query.trim() ? resultIds : undefined} genre={genre} sort={sort} />}
+      {loading ? <RoomGridSkeleton /> : !searchError && <HomeRooms grid roomIds={query.trim() || genre !== 'all' ? resultIds : undefined} genre={genre} sort={sort} />}
     </ScrollView>
     <PopModal visible={filterOpen} transparent onRequestClose={closeFilters}>
       <View style={[styles.overlay, { paddingTop: Math.max(insets.top, 24), paddingBottom: Math.max(insets.bottom, 24) }]}>
@@ -108,8 +109,9 @@ export default function RoomsScreen() {
               </Pressable>)}
             </View>}
             <Text accessibilityRole="header" style={styles.sectionLabel}>Genre</Text>
+            {!!genreError && <Text accessibilityRole="alert" style={styles.optionText}>{genreError}</Text>}
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.genrePills}>
-              {[{ value: 'all', label: 'All genres' }, ...genres.map(value => ({ value, label: value }))].map(item => <Pressable key={item.value} onPress={() => setGenre(item.value)} accessibilityRole="radio" accessibilityState={{ checked: genre === item.value }} style={[styles.genrePill, genre === item.value && styles.genrePillSelected]}>
+              {[{ value: 'all', label: 'All genres' }, ...genres.map(value => ({ value, label: value }))].map(item => <Pressable key={item.value} onPress={() => { setGenre(item.value); setSearching(item.value !== 'all' || !!query.trim()); }} accessibilityRole="radio" accessibilityState={{ checked: genre === item.value }} style={[styles.genrePill, genre === item.value && styles.genrePillSelected]}>
                 <Text style={[styles.genreText, genre === item.value && styles.genreTextSelected]}>{item.label}</Text>
                 {genre === item.value && <Ionicons name="checkmark" size={16} color="#FFFFFF" accessible={false} />}
               </Pressable>)}

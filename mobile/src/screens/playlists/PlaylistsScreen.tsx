@@ -13,7 +13,6 @@ import { usePlaylists } from '../../state/PlaylistsContext';
 import { colors } from '../../theme/colors';
 import { fonts } from '../../theme/fonts';
 import PlaylistCard from './components/PlaylistCard';
-import { ApiError } from '../../api/client';
 
 export default function PlaylistsScreen() {
   const showAlert = useActionAlert();
@@ -21,7 +20,7 @@ export default function PlaylistsScreen() {
   const colors = useAppColors();
 
   const insets = useSafeAreaInsets();
-  const { playlists, loading: initialLoading, error, refresh, searchPlaylists, invitations, loadInvitations, respondInvitation, names, loadPlaylist } = usePlaylists();
+  const { playlists, loading: initialLoading, error, refresh, searchPlaylists, invitations, loadInvitations, respondInvitation, names } = usePlaylists();
   const [search, changeQuery] = useState(''), [searching, setSearching] = useState(false), [ids, setIds] = useState<string[]>([]), [searchError, setSearchError] = useState('');
   const [sort, setSort] = useState<PlaylistSort>('default');
   const [visibility, setVisibility] = useState<PlaylistVisibility>('all');
@@ -50,12 +49,7 @@ export default function PlaylistsScreen() {
   async function openInvitation(invitation: typeof invitations[number]) {
     if (responding.current) return;
     responding.current = true;
-    let target;
-    try { target = await loadPlaylist(invitation.playlistId); }
-    catch (cause) {
-      setInvitationError(cause instanceof ApiError && cause.status === 404 ? 'This private playlist invitation cannot be answered yet. Please ask the owner to contact you.' : cause instanceof Error ? cause.message : 'Could not load invitation.');
-      return;
-    } finally { responding.current = false; }
+    responding.current = false;
     const respond = async (response: 'accepted' | 'declined') => {
       if (responding.current) return;
       responding.current = true; setInvitationError('');
@@ -63,7 +57,7 @@ export default function PlaylistsScreen() {
       catch (cause) { setInvitationError(cause instanceof Error ? cause.message : 'Could not respond to invitation.'); }
       finally { responding.current = false; }
     };
-    showAlert('Playlist invitation', `${target.name} — invited by ${names[invitation.inviterAccountId] ?? 'a member'}. Accept or decline?`, [{ text: 'Cancel', style: 'cancel' }, { text: 'Decline', onPress: () => void respond('declined') }, { text: 'Accept', onPress: () => void respond('accepted') }]);
+    showAlert('Playlist invitation', `Invited by ${names[invitation.inviterAccountId] ?? 'a member'}. Accept or decline?`, [{ text: 'Cancel', style: 'cancel' }, { text: 'Decline', onPress: () => void respond('declined') }, { text: 'Accept', onPress: () => void respond('accepted') }]);
   }
   return <SafeAreaView edges={['left', 'right']} style={styles.screen}>
     <StatusBar style={colors.dark ? 'light' : 'dark'} />

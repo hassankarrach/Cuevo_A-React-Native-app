@@ -36,11 +36,9 @@ export function SkeletonPulse({ children, label = 'Loading home' }: { children: 
 export function RoomCardSkeleton({ grid = false }: { grid?: boolean }) {
   const styles = makeStyles(useAppColors());
   return <View style={[styles.room, grid && { width: '48%' }]}>
-    <View style={styles.roomBanner}><Bone style={{ width: 100, height: 16 }} /></View>
-    <View style={styles.roomDetails}>
-      <View style={styles.row}><Bone style={{ width: 36, height: 36, borderRadius: 18 }} /><View style={styles.roomCopy}><Bone style={{ width: '90%', height: 12 }} /><Bone style={{ width: '65%', height: 10 }} /></View></View>
-      <View style={styles.listeners}>{[0, 1, 2].map(index => <Bone key={index} style={{ width: 23, height: 23, borderRadius: 12, marginLeft: index ? -5 : 0 }} />)}<Bone style={{ width: 35, height: 10, marginLeft: 8 }} /></View>
-    </View>
+    <View style={styles.roomInner}><Bone style={styles.roomTitle} /></View>
+    <View style={styles.roomDisc} />
+    <View style={styles.roomListeners}><Bone style={{ width: 48, height: 10 }} /></View>
   </View>;
 }
 
@@ -69,9 +67,11 @@ const makeStyles = (colors: AppColors) => StyleSheet.create({
   searchCopy: { flex: 1, gap: 7 },
   searchTypeBadge: { position: 'absolute', right: -4, bottom: -4, width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: colors.canvas },
   bone: { backgroundColor: colors.skeleton, borderRadius: 6 },
-  room: { width: 164, height: 164, padding: 2, borderRadius: 26, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  roomBanner: { height: 57, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.skeletonBanner, alignItems: 'center', justifyContent: 'center' },
-  roomDetails: { paddingHorizontal: 8, paddingTop: 9, gap: 13 },
+  room: { width: 164, height: 208, padding: 4, borderRadius: 26, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
+  roomInner: { flex: 1, borderRadius: 22, backgroundColor: colors.skeletonBanner, alignItems: 'center', paddingTop: 54 },
+  roomTitle: { width: 96, height: 16 },
+  roomDisc: { position: 'absolute', width: 152, height: 152, borderRadius: 76, left: '50%', marginLeft: -76, bottom: -76, borderWidth: 8, borderColor: colors.surface, backgroundColor: colors.skeleton },
+  roomListeners: { position: 'absolute', bottom: 8, alignSelf: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   roomCopy: { flex: 1, gap: 7 },
   listeners: { flexDirection: 'row', alignItems: 'center' },

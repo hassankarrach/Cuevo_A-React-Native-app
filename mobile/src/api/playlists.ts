@@ -8,7 +8,7 @@ export type ServerPlaylist = {
   entries: PlaylistEntry[]; revision: string; updatedAt: string;
   permissions: { canRead: boolean; canEdit: boolean; canManage: boolean };
 };
-export type PlaylistInvitation = { id: string; playlistId: string; inviteeAccountId: string; inviterAccountId: string; status: 'pending' | 'accepted' | 'declined' | 'revoked'; createdAt: string; updatedAt: string };
+export type PlaylistInvitation = { id: string; playlistId: string; inviteeAccountId: string; inviterAccountId: string; status: 'pending' | 'accepted' | 'declined' | 'revoked'; playlistRevision: string; createdAt: string; updatedAt: string };
 const invalidResponse = (message: string) => new ApiError(message, 'INVALID_RESPONSE', 200);
 const object = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalidResponse('The service returned an invalid playlist response.');
@@ -35,7 +35,7 @@ export function parsePlaylist(value: unknown): ServerPlaylist {
 export function parseInvitation(value: unknown): PlaylistInvitation {
   const data = object(value);
   for (const key of ['id', 'playlistId', 'inviteeAccountId', 'inviterAccountId']) identifier(data[key]);
-  if (!['pending', 'accepted', 'declined', 'revoked'].includes(String(data.status)) || typeof data.createdAt !== 'string' || typeof data.updatedAt !== 'string') throw invalidResponse('The service returned an invalid invitation.');
+  if (!['pending', 'accepted', 'declined', 'revoked'].includes(String(data.status)) || !revision(data.playlistRevision) || typeof data.createdAt !== 'string' || typeof data.updatedAt !== 'string') throw invalidResponse('The service returned an invalid invitation.');
   return data as PlaylistInvitation;
 }
 export function mergePlaylist(current: ServerPlaylist[], incoming: ServerPlaylist): ServerPlaylist[] {
@@ -86,6 +86,7 @@ export class PlaylistApi {
     if (result.deleted !== true || !revision(result.revision)) throw invalidResponse('Deletion could not be confirmed. Refresh before trying again.');
   }
   async invitations() { const data = object(await this.request('/api/v1/playlists/invitations')); if (!Array.isArray(data.items)) throw invalidResponse('The invitation list is unavailable.'); return data.items.map(parseInvitation); }
+  async outgoing(playlistId: string) { const data = object(await this.request(`/api/v1/playlists/${identifier(playlistId)}/invitations`)); if (!Array.isArray(data.items)) throw invalidResponse('The outgoing invitation list is unavailable.'); return data.items.map(value => { const invitation = parseInvitation(value); if (invitation.playlistId !== playlistId || invitation.status !== 'pending') throw invalidResponse('The service returned the wrong invitation.'); return invitation; }); }
   private invitationResult(value: unknown, playlistId: string, invitationId?: string, recipientId?: string) {
     const result = parseInvitation(value);
     if (result.playlistId !== playlistId || (invitationId && result.id !== invitationId) || (recipientId && result.inviteeAccountId !== recipientId)) throw invalidResponse('The service returned the wrong invitation.');
@@ -94,10 +95,8 @@ export class PlaylistApi {
   async invite(playlist: ServerPlaylist, recipientId: string) { return this.invitationResult(await this.mutate(playlist, 'POST', '/invitations', { inviteeAccountId: identifier(recipientId) }, true), playlist.id, undefined, recipientId); }
   async revoke(playlist: ServerPlaylist, invitationId: string) { return this.invitationResult(await this.mutate(playlist, 'DELETE', `/invitations/${identifier(invitationId)}`, {}, true), playlist.id, invitationId); }
   async respond(invitation: PlaylistInvitation, response: 'accepted' | 'declined') {
-    // Pending private invitees cannot read the revision: fail closed, never probe revisions.
-    let playlist: ServerPlaylist;
-    try { playlist = await this.get(invitation.playlistId); }
-    catch (cause) { if (cause instanceof ApiError && cause.status === 404) throw new Error('This private playlist invitation cannot be answered yet. Please ask the owner to contact you.'); throw cause; }
-    return this.invitationResult(await this.request(`/api/v1/playlists/invitations/${identifier(invitation.id)}/respond`, { method: 'POST', body: { response, expectedRevision: playlist.revision, operationId: this.operationId() } }), invitation.playlistId, invitation.id, invitation.inviteeAccountId);
+    const fresh = (await this.invitations()).find(item => item.id === invitation.id);
+    if (!fresh || fresh.status !== 'pending') throw new Error('This invitation is no longer pending.');
+    return this.invitationResult(await this.request(`/api/v1/playlists/invitations/${identifier(fresh.id)}/respond`, { method: 'POST', body: { response, expectedRevision: fresh.playlistRevision, operationId: this.operationId() } }), fresh.playlistId, fresh.id, fresh.inviteeAccountId);
   }
 }

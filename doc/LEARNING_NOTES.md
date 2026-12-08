@@ -1,5 +1,31 @@
 # Building and learning React Native
 
+Room loading now uses a pulsing room-page skeleton in place of the “Loading room…” notice. It keeps a working back button and placeholders for the room art, playback controls, participants, tabs, and queue. The shared room-card skeleton also follows the current 164 × 208 card shape, and the extra “Loading rooms…” label has been removed from the Home carousel. The skeleton is an accessible progressbar and respects reduced motion through the existing `SkeletonPulse` component.
+
+Home room card vinyl sits at the bottom center. Its 148-point record fits inside a 152-point wrapper; `marginLeft: -76` centers the wrapper at `left: '50%'`, and `bottom: -76` leaves its upper half visible through the card's clipping boundary.
+
+Home room cards now have a plain surface background and a light gray border on all sides. The top gradient and blurred wave were removed.
+
+Room cards now use a taller white outer frame and an SVG path as the `MaskedView` mask for the inner panel. The path bends the artwork edge inward, holds it straight beside the vertical genre label, then curves back to the right edge. The white area is the outer frame revealed by that mask, not a white shape drawn over the artwork. Four bundled cartoon illustrations cover Disco, R&B/Soul, Pop/Indie, and other music; `roomVisualGenre` selects the image from each room's genres. A translucent overlay keeps the room name and track readable while leaving the art visible. The disc and listener content remain in the inner panel.
+
+The room card outer inset is four points, matching the playlist card. Its vertical genre label is centered in the white notch. A translucent dark-red-to-coral gradient sits over the artwork, with white room text for contrast; the illustration remains visible underneath.
+
+The inner mask's corner curves now use SVG circular arcs sized to follow the outer frame's radius after the four-point inset. The artwork overlay has stronger crimson at the top and a soft peach light near the bottom, closer to the supplied reference. The vinyl, floating notes, participant glow, and listener layer now sit on the outer card, so the artwork mask does not clip them.
+
+The artwork overlay now uses the same default Disco orange palette as the disc's bottom glow: deep brown, Cuevo orange, warm orange light, and peach. The generated genre illustrations still show through the translucent overlay.
+
+Home room cards now show the room name in the central text position. The generic “Music room” and public/private subtitle lines are gone; the private lock stays beside the name. The card's accessibility label still includes visibility and listener count.
+
+The room artwork overlay now repeats the Home hero's exact orange, peach, and coral radial mesh layers over the same Cuevo orange base. The mesh group is at 86% opacity so the genre illustration remains faintly visible underneath.
+
+The default Music room art now uses the woman from the Home hero as the image-generation source. She crouches in front of an orange speaker wall in the supplied poster's composition. The orange treatment is baked into `music-v3.png`, and the card also keeps the Home hero's orange mesh overlay above it, as requested.
+
+Room cards use four genre covers in the same dimensional cartoon style. The orange default keeps `music-v3.png`; teal House uses a standing headphones pose (`disco-v2.png`), violet R&B uses a side profile with a light beam (`rnb-v2.png`), and amber Pop uses a guitar pose (`pop-v2.png`). Each has a sparse background and no baked-in text. Afrobeats, Fitness & Workout, and House use teal; R&B, Hip-hop, and Jazz use violet; Pop and Indie use amber; Rock, World, Worldwide, and untagged rooms use orange. Each theme also colors the background mesh, disc label, floating notes, bottom glow, and white-notch genre text. Four local public rooms were created through the existing API for visual checks: House, R&B, Pop, and Rock. The older active rooms remain untagged and orange.
+
+The Home account menu draws the Log out separator with an SVG gradient so its ends fade to transparent on native screens. Its icon and label use the same saturated red (`#FF0000`), with the label color applied after the themed text style so dark mode cannot turn it salmon.
+
+Home room cards now use Cuevo's orange palette for their background tint, music notes, record label, and bottom glow in both appearances. The server's room genre is still retained for filtering and text; it no longer selects the card's visual palette.
+
 ## App identity
 
 - Brand assets and the selected primary color are recorded in `doc/BRAND.md`.
@@ -11,6 +37,14 @@
 - Existing filesystem paths, GitHub repository URLs, and historical simulator device names may retain older names until those resources are actually renamed. They are technical references, not app branding.
 
 ## How we work
+
+- Friend request controls on another profile use flat, filled icons in transparent 40-point `Pressable` targets. There is no button or circle background. A clock indicates an outgoing request; tapping it cancels only after a fresh server check.
+
+- Notification records describe events. A profile destination identifies the sender, but the current backend does not attach a friend request ID or current request status to the notification. The client can confirm live actions from the incoming request list and show an immediate response in the open modal, but durable status on an old card needs the backend contract in the consolidated handoff.
+
+- Search result photos load after the names. Both clients fetch avatar bytes with the signed-in session and display the resulting image in memory.
+
+- Profile search shares a React hook across mobile and web. Both wait for a pause in typing, ignore responses for a previous query, and fetch another page only when the user taps Load more profiles.
 
 - Settings password change (2026-11-27): the form awaits PUT /me/password through the session manager. Password and Google link/unlink mutations share credential rotation handling, which replaces secure tokens before later queued requests can run. A rejected current password preserves the session; a lost response drops potentially stale credentials instead of replaying them. Password fields clear only on confirmed success, and errors keep the form open.
 
@@ -1578,6 +1612,10 @@ See [AI_ASSISTANT_LEARNING_GUIDE.md](AI_ASSISTANT_LEARNING_GUIDE.md) for the cur
 
 ## Playlist filters and modal pop animation — 2026-12-01
 
+## Backend handoff fields and invitation recovery
+
+A room's optional genre is `null` until the host chooses one from the server catalog. The room list sends the selected genre to the server, and create/edit forms use that same list. Invitation IDs identify invitation rows; resource IDs identify rooms or playlists. Reloading the outgoing list restores the exact IDs a host needs to cancel pending invitations. A private playlist invitee can respond using the revision returned by their invitation inbox, without opening the private playlist first. Notifications carry an invitation ID as a pointer, but the app still checks the current inbox before showing actions.
+
 - Playlist sort and visibility selections are React state applied to the current list/search results. Sorting uses a filtered copy so it never reorders the shared context array. The sheet follows the Rooms filter layout, with reset and an active-filter indicator.
 - `PopModal` shares an Animated value with its panel through React Context. Native `onShow` starts the same scale/translation spring as the account menu; animating only the panel leaves the backdrop stationary. Closing resets the value, cleanup stops the animation, and the system reduced-motion preference skips the spring. All six former native fade modals use this wrapper.
 
@@ -1623,6 +1661,18 @@ Room and playlist detail screens subscribe to their resource events while focuse
 
 ## Responsive browser client
 
+The account event socket is mounted once inside the signed-in provider tree. Its frames carry only a stream name and cursor, so the app re-reads the authorized notifications, friendships, room list, or playlist list instead of treating the frame as data. The cursor lets a reconnect replay missed changes; a resync frame refreshes all three collections. App foregrounding also refreshes them. The browser client follows the same pattern with a first-frame token, while native sends its token in the socket header.
+
 Expo resolves platform-specific files such as `RoomAudiusPlayer.web.tsx` while sharing routes, state, and API clients across platforms. The browser player uses HTML audio and offers a start button if autoplay requires another gesture. The browser also uses an in-app dialog for multi-action confirmations, where the native client uses React Native alerts. LAN previews generate operation IDs with `crypto.getRandomValues`, which works over HTTP.
 
 - Room sync on iOS simulator: REST and WebSocket handshakes can behave differently for the same API address. Use the allowed LAN address for the simulator. While the room socket reconnects, hosts and guests compare the server queue revision with the queue on screen every 2.5 seconds.
+
+The home account menu closes before pushing a collection route. Each collection page reuses the existing room grid or playlist cards, so the detail screen opens above the collection in the navigation stack.
+
+The account menu uses static image imports to bundle orange-gradient versions of the Icons8 Glassmorphism PNGs for offline display. Each row supplies its action label to screen readers.
+
+The Home, Rooms and Playlists tabs display bundled Icons8 artwork. The navigation assets use grayscale shading, and the selected tab keeps its label and highlighted background.
+
+Live invitation pickers use the same debounced, paginated profile search as Home. Matching people are filtered by account ID to exclude the signed-in user and existing members.
+
+Profile search returns avatar references with each page. The search hook resolves the image separately and passes its display URI to the card. ProfilePhoto accepts that URI directly, or loads the protected avatar for account-only summaries. Concurrent reads through the same profile API instance share one pending image request.
