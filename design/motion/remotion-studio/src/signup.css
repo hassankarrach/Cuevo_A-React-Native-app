@@ -1,0 +1,120 @@
+@font-face {
+  font-family: Lufga;
+  src: url('../public/signup/Lufga-Regular.otf') format('opentype');
+  font-weight: 400;
+  font-display: block;
+}
+.sign-up-scene {
+  overflow: hidden;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at 15% 15%, #ff4d2428, transparent 55%), radial-gradient(ellipse at 90% 80%, #ff4d241a, transparent 50%), #fff8f5;
+  color: #221b18;
+  font-family: Lufga, sans-serif;
+}
+.sign-up-rig {
+  position: relative;
+  height: 970px;
+  width: calc(950px * 402 / 874 + 20px);
+  transform-style: preserve-3d;
+}
+.sign-up-headline {
+  position: absolute;
+  color: #e73c19;
+  font-size: 148px;
+  font-weight: 700;
+  line-height: .89;
+  letter-spacing: -.075em;
+  transform-origin: left center;
+}
+.sign-up-prop {
+  position: absolute;
+  height: auto;
+  filter: drop-shadow(0 18px 20px #7f2c1f24);
+}
+.sign-up-rail {
+  position: absolute;
+  inset: 0;
+  border-radius: 61px;
+  transform: translateZ(-12px);
+  background: linear-gradient(115deg, #99736d, #423338 25%, #292328 72%, #916d69);
+  box-shadow: inset 0 0 0 2px #c7998e80, 0 25px 80px #64372e38;
+}
+.sign-up-phone {
+  box-sizing: border-box;
+  border: 10px solid #141217;
+  border-radius: 61px;
+  background: #fff;
+  overflow: hidden;
+}
+.sign-up-screen {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+}
+.sign-up-capture img {
+  width: 100%;
+  height: 100%;
+}
+.sign-up-capture-value {
+  position: absolute;
+  box-sizing: border-box;
+  height: 3.4%;
+  display: flex;
+  align-items: center;
+  transform: translateY(-50%);
+  background: linear-gradient(110deg, #eef1f2, #f2f2f3);
+  color: #221b18;
+  font: 16px Lufga, sans-serif;
+  -webkit-mask-image: linear-gradient(90deg, transparent, black 2%, black 94%, transparent);
+  padding-left: 0.5%;
+  white-space: nowrap;
+}
+.sign-up-capture-value[data-code=true] {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 8px;
+}
+.sign-up-caret {
+  display: inline-block;
+  width: 2px;
+  height: 16px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: #ff4d24;
+}
+.sign-up-capture-tap {
+  position: absolute;
+  left: 7%;
+  right: 7%;
+  height: 6.4%;
+  border-radius: 16px;
+  background: #691702;
+}
+.sign-up-click-cursor {
+  position: absolute;
+  pointer-events: none;
+}
+.sign-up-cursor-arrow {
+  width: 24px;
+  height: 30px;
+  transform-origin: top left;
+  filter: drop-shadow(0 2px 3px #32150e70);
+}
+.sign-up-cursor-arrow::before {
+  content: "";
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: #fff9f4;
+  clip-path: polygon(0 0, 100% 48%, 60% 57%, 79% 88%, 58% 100%, 39% 67%, 12% 93%);
+}
+.sign-up-click-ring {
+  position: absolute;
+  box-sizing: border-box;
+  width: 34px;
+  height: 34px;
+  border: 3px solid #fff4ed;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #8a290740;
+}

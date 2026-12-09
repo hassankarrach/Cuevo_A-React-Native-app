@@ -53,6 +53,14 @@ test('removal sends entry ID rather than catalog song ID', async () => {
   assert.equal(calls[0].path, `/api/v1/playlists/${playlist.id}/entries/${entries[1].id}`);
   assert.deepEqual(calls[0].options.body, { expectedRevision: '7', operationId: id(99) });
 });
+test('offline replay preserves the stored operation ID and expected revision', async () => {
+  const { api, calls } = fixture();
+  await api.replayAdd(playlist, id(51), '7', id(90));
+  await api.replayRemove(playlist, entries[0].id, '7', id(91));
+  assert.deepEqual(calls[0].options.body, { songIds: [id(51)], expectedRevision: '7', operationId: id(90) });
+  assert.deepEqual(calls[1].options.body, { expectedRevision: '7', operationId: id(91) });
+  assert.equal(calls[1].path, `/api/v1/playlists/${playlist.id}/entries/${entries[0].id}`);
+});
 test('reorder sends all stable entry IDs exactly once', async () => {
   const { api, calls } = fixture(); await api.move(playlist, entries[1].songId, -1);
   assert.deepEqual(calls[0].options.body.entryIds, [entries[1].id, entries[0].id, entries[2].id]);

@@ -1,5 +1,9 @@
 # Frontend endpoint integration
 
+## Offline playlist client — 2026-12-09
+
+Mobile now caches authorized server playlist snapshots and previously loaded catalog songs in account-scoped SQLite rows. It queues add/remove edits for known songs while offline, shows their pending overlay and status, and restores them after restart. Reconnect reads the current authorized playlist; a changed revision or lost edit permission stops replay for review. Replay uses the original operation ID and exact expected revision for a sent request, so an uncertain response can be retried without a duplicate write. The UI allows deliberate application to the latest snapshot after reviewing the pending song list. Logging out clears that account's cache and outbox. Browser preview continues with online playlists and has no offline outbox. Offline reordering and other mutations remain unsupported under the backend's offline contract. Device restart, actual reconnect, concurrent-edit and lost-response acceptance are still required; typecheck, lint, 99 client tests, and iOS/web exports pass.
+
 ## Web room and playlist invitations — 2026-12-08
 
 Room hosts with invite permission and playlist managers can open an Invite people sheet on web detail pages. The sheet lists real friends, sends invites, reloads pending outgoing invitations, and revokes them by invitation ID after a fresh authorized resource read. Pending invitations to people no longer in the friends list remain revocable. Rooms and Playlists collection pages also show recipient invitation rows with Accept and Decline controls. Responses reread the invitation inbox before writing; accepted private-room invitations still require the separate Join action. Existing notification-panel responses remain available. The web production build and whitespace check pass. Two-account browser/simulator invitation acceptance remains a live check.

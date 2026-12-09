@@ -1,0 +1,86 @@
+.product-text-scene {
+  overflow: hidden;
+  justify-content: center;
+  align-items: center;
+  background: #fffdfb;
+  color: #321d25;
+  font-family: Lufga, sans-serif;
+}
+.product-text-glow {
+  background:
+    radial-gradient(ellipse at 17% 111%, #ff9a8bcc 0%, transparent 50%),
+    radial-gradient(ellipse at 79% 116%, #ef9ccea8 0%, transparent 52%),
+    radial-gradient(ellipse at 100% 92%, #ffc28f8c 0%, transparent 42%);
+  filter: blur(28px);
+}
+.product-text-line {
+  position: absolute;
+  font-size: 58px;
+  font-weight: 400;
+  letter-spacing: -.045em;
+  text-align: center;
+}
+.product-text-symbol {
+  position: absolute;
+  color: #e55234;
+  font-size: 26px;
+}
+.product-text-tile {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  border-radius: 15px;
+  background-color: #fbd9cd;
+  background-size: 300% auto;
+  background-repeat: no-repeat;
+  box-shadow: 0 18px 40px #743a3429;
+}
+.product-text-large {
+  position: absolute;
+  display: flex;
+  color: #45202a;
+  font-weight: 400;
+  font-size: 248px;
+  letter-spacing: -.09em;
+}
+.product-text-logo {
+  position: absolute;
+  width: 354px;
+  height: auto;
+}
+.product-text-copy {
+  position: absolute;
+  inset: 0;
+  font-size: 56px;
+  line-height: 1.2;
+  letter-spacing: -.045em;
+}
+.product-text-anchor {
+  position: absolute;
+  left: calc(50% - 117px);
+  top: calc(50% - 34px);
+  white-space: nowrap;
+}
+.product-text-prefix, .product-text-suffix {
+  position: absolute;
+  top: 0;
+}
+.product-text-prefix { right: calc(100% + 17px); }
+.product-text-suffix { left: calc(100% + 17px); }
+.product-text-resolve { display: flex; gap: 15px; }
+.product-text-bracket {
+  position: absolute;
+  left: calc(50% + 120px);
+  top: calc(50% - 25px);
+  width: 23px;
+  height: 21px;
+  border-right: 1px solid #d8452a;
+  border-top: 1px solid #d8452a;
+}
+.product-text-copy .product-text-symbol {
+  left: 50%;
+  top: 50%;
+  width: 34px;
+  text-align: center;
+  line-height: 1;
+}

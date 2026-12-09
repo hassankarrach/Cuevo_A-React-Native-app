@@ -87,6 +87,7 @@ export default function SubscriptionScreen() {
     <View style={[styles.footer, { backgroundColor: '#FFFCF8', paddingBottom: Math.max(insets.bottom, 20) + 12, paddingLeft: Math.max(insets.left, 20), paddingRight: Math.max(insets.right, 20) }]}>
       <CurvedPanelTop width={width} fill="#FFFCF8" />
       <View accessibilityLabel="99 DH" style={styles.priceRow}><Text style={styles.price}>99</Text><Text style={styles.currency}>DH</Text></View>
+      <Text style={[styles.trialNote, { color: '#A35D39' }]}>First month free · 99 DH/month after</Text>
       <Text style={[styles.planBadgeLabel, { color: '#A35D39' }]}>YOUR NEXT UPGRADE</Text>
       <Text style={[styles.planName, { color: '#231B18' }]}>Cuevo Plus</Text>
       <PrimaryButton label="Continue" onPress={() => selectedMethod ? router.push('/subscribe') : router.push({ pathname: '/payment', params: { from: 'subscription' } })} showArrow />
@@ -115,4 +116,5 @@ const baseStyles = StyleSheet.create({
   price: { fontFamily: fonts.bold, fontSize: 54, lineHeight: 66, letterSpacing: -2.5, color: '#FF6B2C' },
   currency: { fontFamily: fonts.semibold, fontSize: 20, lineHeight: 26, color: '#FF6B2C' },
   planName: { fontFamily: fonts.regular, fontSize: 12, color: colors.text, textAlign: 'center', marginTop: 6, marginBottom: 22 },
+  trialNote: { fontFamily: fonts.semibold, fontSize: 12, textAlign: 'center', marginTop: 4 },
 });

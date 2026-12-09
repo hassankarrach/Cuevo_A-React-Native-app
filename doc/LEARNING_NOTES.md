@@ -1,5 +1,37 @@
 # Building and learning React Native
 
+Room event subscriptions now use the room snapshot revision, which is the cursor expected by the room WebSocket. When the socket is unavailable, the room screen compares fresh room revisions so participant joins trigger a reload even when the queue has not changed. Accepting an invitation grants room access; the invitee joins the participant roster only after a separate Join action.
+
+The pinned toast design preview has been removed. Real success, error, and info toasts still use the finished card and appear only when an app action shows them.
+
+The toast's left panel uses a dark charcoal surface in dark mode. Its title and filled icon share each variant's accent color, with brighter accent values for contrast in dark mode. A top-right close button dismisses real toasts; the pinned preview stays noninteractive for design review.
+
+The toast's text side now uses a solid warm off-white surface (`#F7F4F0`), which the app's theme styles map to a dark solid surface. The blur layer and blur capture wrapper were removed; the left icon panel stays plain white in both modes.
+
+The toast no longer draws gradient overlays in any variant. Its icon panel is plain white; the rest of the card keeps the existing blur surface and type-specific icon color.
+
+The pinned development preview now shows the info toast variant with sample room update copy.
+
+The info variant now uses a stronger yellow highlight, amber icon color, and a solid lightbulb glyph without an enclosing circle.
+
+The pinned development preview now shows the error toast variant with sample song error copy, so its icon and color can be reviewed in light and dark modes.
+
+The error variant uses a red radial highlight in the white icon panel and a solid X glyph without an enclosing circle. The shared card layout still serves the other toast types.
+
+A development-only toast preview is pinned at the top of the root screen for visual design. It renders the same `ToastCard` as real messages, but stays visible independently of the toast timer. `ToastViewport` uses an absolutely positioned `View`, like a fixed overlay in web CSS, and the safe-area inset keeps it below the status bar.
+
+The temporary preview now starts 96 points below the safe-area top, clearing the 72-point Home navigation row and leaving its controls tappable during theme checks.
+
+The toast icon panel now stretches to the card's full height. In React Native flex layout, removing the row's shared padding and setting `alignItems: 'stretch'` lets the left child fill the row; the text column keeps its own padding.
+
+The toast title is now 16 points, and its subtitle uses Lufga Medium. The success icon uses a filled sparkle glyph; the full-height white icon panel has a faint warm radial highlight at the top.
+
+The icon panel's top highlight now uses a stronger orange center and a wider fade so it is visible against the white base.
+
+The success toast now uses Font Awesome's solid checkmark with no enclosing circle. The white gradient panel remains the icon's background.
+
+Account WebSocket status no longer appears as development toasts. The connection still retries and refreshes affected data; only the visible diagnostic calls were removed. User notifications still show their own toasts.
+
 Room loading now uses a pulsing room-page skeleton in place of the “Loading room…” notice. It keeps a working back button and placeholders for the room art, playback controls, participants, tabs, and queue. The shared room-card skeleton also follows the current 164 × 208 card shape, and the extra “Loading rooms…” label has been removed from the Home carousel. The skeleton is an accessible progressbar and respects reduced motion through the existing `SkeletonPulse` component.
 
 Home room card vinyl sits at the bottom center. Its 148-point record fits inside a 152-point wrapper; `marginLeft: -76` centers the wrapper at `left: '50%'`, and `bottom: -76` leaves its upper half visible through the card's clipping boundary.
@@ -1660,6 +1692,14 @@ Home renders its room and playlist sections independently. Playlist snapshots ca
 Room and playlist detail screens subscribe to their resource events while focused and foregrounded. Native sockets use an account-pinned bearer header, and browsers send the credential in the initial auth frame. The event revision signals that the app needs a fresh authorized REST snapshot. Reconnect sends the last snapshot revision so the server can request a resync. Guests fall back to checking playback every 2.5 seconds while the room socket is disconnected. Between reads a React effect estimates the displayed position from the last confirmed snapshot and a monotonic clock. Audio still runs on the host device.
 
 ## Responsive browser client
+
+## Plus demo copy and local payment preview
+
+The Plus screens now describe a first free month and show 0 DH due today. The demo payment form accepts any 13–19 digits and derives a masked summary for the current app session; it does not retain the full number or CVV. The preloaded sample card was removed so the user reaches the entry step. React Context holds the temporary summary while these screens navigate, but it does not make the method persistent or authorize a server subscription. The activation action remains blocked until the backend supplies account-scoped demo-method storage and enforces the required method on its plan-change endpoint.
+
+## Offline playlist edits
+
+SQLite now saves authorized server playlist snapshots, previously loaded catalog songs, and an account-scoped queue of pending add/remove operations. The screen renders the server snapshot plus those pending changes, with an Offline or Pending banner. A queued operation keeps its UUID and expected revision after sending, so a lost response can be retried without applying the change twice. On reconnect, the client reads the current server playlist and rechecks edit permission. If its revision changed, the pending edits stop for explicit review; the app does not silently overwrite another person's changes. Reordering, metadata changes, invitations and live voting remain online actions. The UI still needs physical-device restart and multi-account acceptance before this is called complete.
 
 The account event socket is mounted once inside the signed-in provider tree. Its frames carry only a stream name and cursor, so the app re-reads the authorized notifications, friendships, room list, or playlist list instead of treating the frame as data. The cursor lets a reconnect replay missed changes; a resync frame refreshes all three collections. App foregrounding also refreshes them. The browser client follows the same pattern with a first-frame token, while native sends its token in the socket header.
 

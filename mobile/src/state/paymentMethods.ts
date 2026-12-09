@@ -9,13 +9,6 @@ export function validatePaymentForm(name: string, number: string, expiry: string
   const digits = number.replace(/\D/g, '');
   if (!name.trim()) return 'Enter the cardholder name.';
   if (!/^\d{13,19}$/.test(digits)) return 'Enter a valid card number.';
-  let sum = 0;
-  for (let i = digits.length - 1, alternate = false; i >= 0; i--, alternate = !alternate) {
-    let digit = Number(digits[i]);
-    if (alternate) { digit *= 2; if (digit > 9) digit -= 9; }
-    sum += digit;
-  }
-  if (sum % 10 !== 0) return 'Check the card number.';
   if (!/^\d{2}\/\d{2}$/.test(expiry)) return 'Enter the expiry as MM/YY.';
   const [month, year] = expiry.split('/').map(Number);
   if (month < 1 || month > 12 || isPaymentMethodExpired({ expiryMonth: month, expiryYear: 2000 + year }, now)) return 'Enter a valid, unexpired date.';

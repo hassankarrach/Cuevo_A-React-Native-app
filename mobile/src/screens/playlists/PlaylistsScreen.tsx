@@ -20,7 +20,7 @@ export default function PlaylistsScreen() {
   const colors = useAppColors();
 
   const insets = useSafeAreaInsets();
-  const { playlists, loading: initialLoading, error, refresh, searchPlaylists, invitations, loadInvitations, respondInvitation, names } = usePlaylists();
+  const { playlists, loading: initialLoading, error, offline, pending, refresh, searchPlaylists, invitations, loadInvitations, respondInvitation, discardPending, names } = usePlaylists();
   const [search, changeQuery] = useState(''), [searching, setSearching] = useState(false), [ids, setIds] = useState<string[]>([]), [searchError, setSearchError] = useState('');
   const [sort, setSort] = useState<PlaylistSort>('default');
   const [visibility, setVisibility] = useState<PlaylistVisibility>('all');
@@ -64,6 +64,12 @@ export default function PlaylistsScreen() {
     <Text accessibilityRole="header" style={styles.title}>Playlists</Text>
     <View style={styles.searchRow}><View style={[styles.search, styles.searchField]}><Ionicons name="search" size={20} color={colors.textSecondary} /><TextInput keyboardAppearance={colors.dark ? 'dark' : 'light'} value={search} onChangeText={value => { changeQuery(value); setSearching(!!value.trim()); setSearchError(''); }} placeholder="Find a playlist" accessibilityLabel="Find a playlist" placeholderTextColor={colors.textSecondary} style={styles.input} selectionColor={colors.primary} /></View><Pressable onPress={() => { Keyboard.dismiss(); setFilterOpen(true); }} accessibilityRole="button" accessibilityLabel={`Filter playlists, ${playlistSortOptions.find(item => item.value === sort)?.label}, ${visibility}`} style={styles.filterButton}><Ionicons name="filter" size={25} color={hasFilters ? colors.primary : colors.text} />{hasFilters && <View style={styles.dot} />}</Pressable></View>
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.list, { paddingBottom: Math.max(insets.bottom, 16) + 100 }]}>
+      {offline && <Text style={styles.subtitle}>Offline · showing saved playlists. Online search and invitations are unavailable.</Text>}
+      {!!pending.length && <Text style={styles.subtitle}>{pending.length} playlist {pending.length === 1 ? 'edit' : 'edits'} pending sync.</Text>}
+      {[...new Set(pending.filter(edit => !playlists.some(playlist => playlist.id === edit.playlistId)).map(edit => edit.playlistId))].map(id =>
+        <Pressable key={id} accessibilityRole="button" onPress={() => showAlert('Unavailable playlist', 'This playlist cannot currently be read. Its pending edits were kept, but they cannot sync. Discard them?', [
+          { text: 'Keep', style: 'cancel' }, { text: 'Discard edits', style: 'destructive', onPress: () => { void discardPending(id); } },
+        ])}><Text style={styles.subtitle}>Pending edits for an unavailable playlist · Review</Text></Pressable>)}
       {!!(searchError || error) && <Pressable accessibilityRole="button" onPress={() => { if (search.trim()) { setSearching(true); setSearchError(''); setSearchAttempt(value => value + 1); } else void refresh(); }}><Text accessibilityRole="alert" style={styles.subtitle}>{searchError || error} Tap to retry.</Text></Pressable>}
       {!!invitationError && <Text accessibilityRole="alert" style={styles.subtitle}>{invitationError}</Text>}
       {!search.trim() && invitations.map(invitation => <Pressable key={invitation.id} accessibilityRole="button" onPress={() => { void openInvitation(invitation); }} style={styles.search}><Ionicons name="mail" size={20} color={colors.primary} /><Text style={styles.subtitle}>Invitation from {names[invitation.inviterAccountId] ?? 'a member'} · Review</Text></Pressable>)}

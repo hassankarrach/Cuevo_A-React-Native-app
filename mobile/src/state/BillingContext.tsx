@@ -2,7 +2,7 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 import { isPaymentMethodExpired, type PaymentMethod } from './paymentMethods';
 
 // Masked fixture only. No PAN, CVV, provider token or charge is stored or created.
-const initialMethods: PaymentMethod[] = [{ id: 'card-self', brand: 'Visa', lastFour: '4242', expiryMonth: 12, expiryYear: 2029 }];
+const initialMethods: PaymentMethod[] = [];
 const BillingContext = createContext<{
   methods: PaymentMethod[]; selectedId: string | null; selectedMethod: PaymentMethod | undefined;
   saveMethod: (method: Omit<PaymentMethod, 'id'>) => void;

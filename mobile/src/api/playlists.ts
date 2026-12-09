@@ -71,6 +71,16 @@ export class PlaylistApi {
   private snapshot(playlist: ServerPlaylist, value: unknown) { const result = parsePlaylist(value); if (result.id !== playlist.id) throw invalidResponse('The service returned the wrong playlist.'); return result; }
   async update(playlist: ServerPlaylist, details: { name: string; description: string; visibility: 'public' | 'private'; editPolicy: ServerPlaylist['editPolicy'] }) { return this.snapshot(playlist, await this.mutate(playlist, 'PATCH', '', details, true)); }
   async add(playlist: ServerPlaylist, songId: string) { return this.snapshot(playlist, await this.mutate(playlist, 'POST', '/entries', { songIds: [identifier(songId)] })); }
+  async replayAdd(playlist: ServerPlaylist, songId: string, expectedRevision: string, operationId: string) {
+    return this.snapshot(playlist, await this.request(`/api/v1/playlists/${identifier(playlist.id)}/entries`, {
+      method: 'POST', body: { songIds: [identifier(songId)], expectedRevision, operationId: identifier(operationId) },
+    }));
+  }
+  async replayRemove(playlist: ServerPlaylist, entryId: string, expectedRevision: string, operationId: string) {
+    return this.snapshot(playlist, await this.request(`/api/v1/playlists/${identifier(playlist.id)}/entries/${identifier(entryId)}`, {
+      method: 'DELETE', body: { expectedRevision, operationId: identifier(operationId) },
+    }));
+  }
   async remove(playlist: ServerPlaylist, songId: string) {
     const entry = playlist.entries.find(item => item.songId === songId); if (!entry) throw new Error('This song is no longer in the playlist.');
     return this.snapshot(playlist, await this.mutate(playlist, 'DELETE', `/entries/${identifier(entry.id)}`, {}));

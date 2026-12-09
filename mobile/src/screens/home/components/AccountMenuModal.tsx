@@ -12,6 +12,7 @@ import { colors } from '../../../theme/colors';
 import { fonts } from '../../../theme/fonts';
 import { useAuth } from '../../../state/AuthContext';
 import { showToast } from '../../../utils/toast';
+import { clearOfflineAccount } from '../../../storage/offlinePlaylists';
 type Icon = ComponentProps<typeof Ionicons>['name'];
 const logoutRed = '#FF0000';
 
@@ -19,12 +20,13 @@ export default function AccountMenuModal({ visible, top, onClose }: { visible: b
   const styles = useThemedStyles(baseStyles);
   const colors = useAppColors();
   const { toggleTheme } = useTheme();
-  const { logout } = useAuth();
+  const { account, logout } = useAuth();
   const [loggingOut, setLoggingOut] = useState(false);
   async function signOut() {
     if (loggingOut) return;
     setLoggingOut(true);
     onClose();
+    if (account) await clearOfflineAccount(account.id).catch(() => showToast('error', 'Offline data could not be cleared'));
     try { await logout(); }
     catch { showToast('error', 'Couldn’t confirm logout', 'Please check your connection.'); }
     finally { setLoggingOut(false); }

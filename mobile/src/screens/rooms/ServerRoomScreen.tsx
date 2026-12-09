@@ -145,12 +145,11 @@ export default function ServerRoomScreen({ id }: { id: string }) {
     };
   }, [reload, recordAction]));
   const watchRoom = focused && room?.status === 'active';
-  const queueRevision = queue?.revision;
   const { refresh: refreshNotifications } = useNotifications();
   const onRoomEvent = useCallback(async () => {
     await Promise.all([reload(), refreshNotifications()]);
   }, [reload, refreshNotifications]);
-  const roomEventsConnected = useResourceEvents('room', id, watchRoom ? queueRevision ?? room.revision : undefined, onRoomEvent);
+  const roomEventsConnected = useResourceEvents('room', id, watchRoom ? room.revision : undefined, onRoomEvent);
   const watchGuestPlayback = watchRoom && !room.permissions.canManage;
   useEffect(() => {
     if (!watchRoom || roomEventsConnected) return;
@@ -161,9 +160,9 @@ export default function ServerRoomScreen({ id }: { id: string }) {
       const started = sequence.current;
       pending = true;
       try {
-        const latest = await loadRoomQueue(request, id);
+        const latest = await loadRoom(id);
         if (stopped || !active.current || started !== sequence.current || queuePending.current) return;
-        if (latest.revision !== queueRevision) await reload();
+        if (latest.revision !== room.revision) await reload();
       } catch {
         // Recheck authorization and surface errors through the normal room loader.
         if (!stopped && active.current && started === sequence.current && !queuePending.current) {
@@ -174,7 +173,7 @@ export default function ServerRoomScreen({ id }: { id: string }) {
       }
     }, 2500);
     return () => { stopped = true; clearInterval(timer); };
-  }, [id, reload, request, roomEventsConnected, queueRevision, watchRoom]);
+  }, [id, loadRoom, reload, room?.revision, roomEventsConnected, watchRoom]);
 
   useEffect(() => {
     if (!watchGuestPlayback || snapshot?.status !== 'playing') return;

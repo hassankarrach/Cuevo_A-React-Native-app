@@ -37,7 +37,7 @@ function PlaylistContent({ id, onRetry }: { id: string; onRetry: () => void }) {
 
   const insets = useSafeAreaInsets();
   const blurTarget = useRef<ComponentRef<typeof View> | null>(null);
-  const { playlists, loadPlaylist, editPlaylist, addSong, removeSong, moveSong, deletePlaylist, names } = usePlaylists();
+  const { playlists, loadPlaylist, editPlaylist, addSong, removeSong, moveSong, deletePlaylist, names, offline, pending, syncPending, discardPending } = usePlaylists();
   const { profile } = useLocalProfile();
   const [inviteOpen, setInviteOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -45,6 +45,8 @@ function PlaylistContent({ id, onRetry }: { id: string; onRetry: () => void }) {
   const [cacheStatus, setCacheStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [revision, setRevision] = useState<string>();
   const playlist = playlists.find(item => item.id === id);
+  const pendingHere = pending.filter(edit => edit.playlistId === id);
+  const pendingNeedsReview = pendingHere.some(edit => edit.status === 'conflict' || edit.status === 'blocked');
   const refreshPlaylist = useCallback(async () => {
     try {
       const result = await loadPlaylist(id);
@@ -91,6 +93,18 @@ function PlaylistContent({ id, onRetry }: { id: string; onRetry: () => void }) {
     <StatusBar style={colors.dark ? 'light' : 'dark'} />
     <BlurTargetView ref={blurTarget} style={styles.body}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 16) + 35 }]}>
+        {(offline || pendingHere.length > 0) && <View style={styles.offlineBanner}>
+          <Text style={styles.offlineTitle}>{offline ? 'Offline saved copy' : pendingNeedsReview ? 'Pending edits need review' : 'Pending playlist edits'}</Text>
+          <Text style={styles.offlineCopy}>{pendingHere.length} pending {pendingHere.length === 1 ? 'change' : 'changes'}{offline ? ' · reconnect to sync' : pendingNeedsReview ? ' · the server playlist or permissions changed' : ' · waiting to sync'}.</Text>
+          {!!pendingHere.length && !offline && <Pressable accessibilityRole="button" onPress={() => {
+            const details = pendingHere.map(edit => `${edit.kind === 'add' ? 'Add' : 'Remove'} ${getSong(edit.songId)?.title ?? 'song'}`).join('\n');
+            showAlert('Review pending edits', `${details}\n\nThe current server playlist may have changed. Apply these edits to its latest version?`, [
+              { text: 'Keep pending', style: 'cancel' },
+              { text: 'Apply', onPress: () => { void syncPending(true); } },
+              ...(!pendingHere.some(edit => edit.status === 'sent') ? [{ text: 'Discard', style: 'destructive' as const, onPress: () => { void discardPending(id); } }] : []),
+            ]);
+          }}><Text style={styles.actionLabel}>Review and sync</Text></Pressable>}
+        </View>}
         <PlaylistHeader playlist={playlist} creator={creator} />
         <Text style={styles.description}>{playlist.description}</Text>
         <View style={styles.sectionHeading}>
@@ -155,4 +169,7 @@ const baseStyles = StyleSheet.create({
   duration: { fontFamily: fonts.regular, fontSize: 10, color: colors.textSecondary },
   more: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   empty: { alignItems: 'center', gap: 12, paddingVertical: 40 },
+  offlineBanner: { backgroundColor: '#FFF0E4', borderColor: '#FFD9BF', borderWidth: 1, borderRadius: 16, padding: 14, gap: 7, marginBottom: 15 },
+  offlineTitle: { fontFamily: fonts.semibold, fontSize: 14, color: colors.text },
+  offlineCopy: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 18, color: colors.textSecondary },
 });

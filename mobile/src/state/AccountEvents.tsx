@@ -37,12 +37,6 @@ export function AccountEvents() {
     let cursor: string | undefined;
     let delay = 1000;
     let generation = 0;
-    let lastSocketStatus = '';
-    const diagnose = (status: string, detail?: string) => {
-      if (!__DEV__ || Platform.OS === 'web' || status === lastSocketStatus) return;
-      lastSocketStatus = status;
-      showToast(status === 'Socket reconnecting' ? 'error' : 'info', status, detail);
-    };
     const pending = new Set<'notifications' | 'playlists' | 'rooms'>();
     let draining = false;
     let announceNotifications = false;
@@ -88,14 +82,12 @@ export function AccountEvents() {
       if (!active || AppState.currentState !== 'active') return;
       const attempt = ++generation;
       const current = () => active && attempt === generation && AppState.currentState === 'active';
-      const retry = (reason: string) => {
+      const retry = () => {
         if (!current()) return;
-        diagnose('Socket reconnecting', `${reason}. Retry in ${Math.round(delay / 1000)}s`);
         timer = setTimeout(() => { void connect(); }, delay);
         delay = Math.min(delay * 2, 30000);
       };
       try {
-        diagnose('Socket connecting');
         const token = await getSocketToken(accountId);
         if (!current()) return;
         const url = `${base.replace(/^http/i, 'ws')}/api/v1/realtime/events${cursor ? `?after=${encodeURIComponent(cursor)}` : ''}`;
@@ -112,7 +104,6 @@ export function AccountEvents() {
         connection.onopen = () => {
           if (!current()) return;
           if (Platform.OS === 'web') connection.send(JSON.stringify({ type: 'auth', accessToken: token }));
-          else diagnose('Socket connected');
         };
         connection.onmessage = ({ data }) => {
           if (!current() || typeof data !== 'string') return;
@@ -123,7 +114,6 @@ export function AccountEvents() {
             heartbeat(); delay = 1000;
             if (typeof event.cursor === 'string') cursor = event.cursor;
             if (event.type === 'account.resync_required') {
-              diagnose('Socket resync requested');
               invalidate('notifications', 'playlists', 'rooms');
             } else if (event.stream === 'notifications' || event.stream === 'playlists' || event.stream === 'rooms') {
               if (event.stream === 'notifications') announceNotifications = true;
@@ -132,14 +122,13 @@ export function AccountEvents() {
           } catch { /* REST remains authoritative. */ }
         };
         connection.onerror = () => connection.close();
-        connection.onclose = event => {
+        connection.onclose = () => {
           if (!current()) return;
           clearTimeout(watchdog); socket = undefined;
           invalidate('notifications', 'playlists', 'rooms');
-          const reason = event.reason && !/token|bearer|authorization/i.test(event.reason) ? `: ${event.reason.slice(0, 90)}` : '';
-          retry(`Closed with code ${event.code}${reason}`);
+          retry();
         };
-      } catch { retry('Connection setup failed'); }
+      } catch { retry(); }
     }
     void connect();
     const subscription = AppState.addEventListener('change', state => {

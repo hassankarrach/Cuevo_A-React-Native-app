@@ -32,7 +32,7 @@ export default function PaymentScreen() {
     if (validation) { setError(validation); return; }
     saveMethod(paymentSummary(number, expiry));
     setName(''); setNumber(''); setExpiry(''); setCvv(''); setError('');
-    showToast('success', 'Payment method saved');
+    showToast('success', 'Demo method added for this session');
     if (from === 'subscription') router.dismissTo('/subscribe');
     else if (router.canGoBack()) router.back();
     else router.replace('/settings');
@@ -46,7 +46,7 @@ export default function PaymentScreen() {
       <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace('/settings')} style={styles.back} accessibilityRole="button" accessibilityLabel="Back">
         <Ionicons name="arrow-back" size={23} color={colors.text} accessible={false} />
       </Pressable>
-      <Text accessibilityRole="header" style={styles.title}>Add payment method</Text>
+      <Text accessibilityRole="header" style={styles.title}>Add demo payment method</Text>
       <View style={styles.headerSpacer} />
     </View>
     <KeyboardAvoidingView style={styles.body} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
@@ -76,6 +76,7 @@ export default function PaymentScreen() {
 
 
 
+        <Text style={styles.demoNote}>Demo only. Enter any 13–19 digits; no payment will be charged. Only a masked summary is kept in this app session.</Text>
         <View style={styles.form}>
           <View style={styles.field}>
             <Text style={styles.label}>Cardholder name</Text>
@@ -97,7 +98,7 @@ export default function PaymentScreen() {
           </View>
         </View>
         {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-        <View style={styles.saveButton}><PrimaryButton label="Save payment method" onPress={save} /></View>
+        <View style={styles.saveButton}><PrimaryButton label="Save demo method" onPress={save} /></View>
       </ScrollView>
     </KeyboardAvoidingView>
   </SafeAreaView>;
@@ -123,6 +124,7 @@ const baseStyles = StyleSheet.create({
   cardNumber: { fontFamily: fonts.medium, fontSize: 21, letterSpacing: 0.6, color: '#FFFFFF', textShadowColor: '#4E2148', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 3 },
   cardName: { flex: 1, fontFamily: fonts.regular, fontSize: 12, letterSpacing: 1, color: '#FFFFFF', textShadowColor: '#4E2148', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 3 },
   form: { padding: 18, borderRadius: 26, gap: 18, borderWidth: 1, borderColor: '#EEE5DB', backgroundColor: '#FFFFFF' },
+  demoNote: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 18, color: colors.textSecondary },
   field: { gap: 8 },
   label: { fontFamily: fonts.medium, fontSize: 13, color: colors.text },
   input: { minHeight: 52, paddingHorizontal: 15, paddingVertical: 13, borderRadius: 15, backgroundColor: '#F4F0EB', fontFamily: fonts.input, fontSize: 14, color: colors.text },

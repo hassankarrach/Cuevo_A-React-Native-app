@@ -24,24 +24,24 @@ export default function SubscribeScreen() {
       <Text accessibilityRole="header" style={styles.title}>Cuevo Plus</Text>
       <Text style={styles.description}>More room for music and the people you love.</Text>
       <View style={styles.priceRow}><Text style={styles.price}>99</Text><Text style={styles.currency}>DH</Text></View>
+      <Text style={styles.description}>First month free · 99 DH/month after</Text>
     </View>
     <View style={styles.section}>
-      <Text accessibilityRole="header" style={styles.heading}>Pay with</Text>
+      <Text accessibilityRole="header" style={styles.heading}>Demo payment method</Text>
       <PaymentMethodList />
       <Pressable onPress={() => { setError(''); router.push({ pathname: '/payment', params: { from: 'subscription' } }); }} accessibilityRole="button" style={styles.add}>
         <Ionicons name="add-circle-outline" size={21} color={colors.primary} accessible={false} /><Text style={styles.addLabel}>Add payment method</Text>
       </Pressable>
     </View>
     <View style={styles.summary}>
-      <View style={styles.summaryRow}><Text style={styles.description}>Cuevo Plus</Text><Text style={styles.amount}>99 DH</Text></View>
+      <View style={styles.summaryRow}><Text style={styles.description}>First month</Text><Text style={styles.amount}>Free</Text></View>
       <View style={styles.divider} />
-      <View style={styles.summaryRow}><Text style={styles.heading}>Total</Text><Text style={styles.total}>99 DH</Text></View>
+      <View style={styles.summaryRow}><Text style={styles.heading}>Due today</Text><Text style={styles.total}>0 DH</Text></View>
     </View>
-    <Text style={styles.note}>Review your plan and payment method before subscribing.</Text>
+    <Text style={styles.note}>Demo only. No charge will be made. A payment method is required before Plus can be activated.</Text>
     {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-    {selectedMethod ? <PrimaryButton label="Subscribe for 99 DH" onPress={() => {
-      // No payment provider exists yet. Never claim payment success or grant entitlement locally.
-      setError('Subscriptions are not available yet. Your card has not been charged.');
+    {selectedMethod ? <PrimaryButton label="Start free month" onPress={() => {
+      setError('Plus activation is not available yet. Your demo method has not been charged.');
     }} /> : <PrimaryButton label="Add payment method" onPress={() => router.push({ pathname: '/payment', params: { from: 'subscription' } })} />}
   </UtilityPage>;
 }

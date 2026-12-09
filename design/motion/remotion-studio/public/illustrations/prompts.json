@@ -1,0 +1,25 @@
+{
+  "generator": "Built-in image_gen",
+  "assets": [
+    {
+      "name": "headphones",
+      "prompt": "Use case: stylized-concept. Asset type: isolated floating 3D illustration for Cuevo music app launch video. Subject: One sculptural pair of over-ear headphones, rounded thick headband, soft cushions, orange outer shells and white cushions, three-quarter view tilted 15 degrees. Style: premium playful 3D clay and satin resin product illustration, simple confident silhouette, polished rounded forms, soft studio illumination from upper left with realistic self shading. Palette: Cuevo orange #FF4D24, pale coral peach #FFDDD3, neutral white, charcoal only where specified. No yellow, gold, purple, blue or beige. Composition: one complete object centered with 12% empty padding, fully visible with no cropping. Transparent background with genuine alpha, no floor, no cast shadow outside object, no backdrop, no text, no logos, no watermark. Square asset.",
+      "file": "cuevo-headphones.png"
+    },
+    {
+      "name": "vinyl",
+      "prompt": "Use case: stylized-concept. Asset type: isolated floating 3D illustration for Cuevo music app launch video. Subject: One vinyl record with a peach-orange center label and no writing, dark charcoal grooves, subtly glossy rounded toy-like rim, perspective ellipse tilted diagonally, no sleeve. Style: premium playful 3D clay and satin resin product illustration, simple confident silhouette, polished rounded forms, soft studio illumination from upper left with realistic self shading. Palette: Cuevo orange #FF4D24, pale coral peach #FFDDD3, neutral white, charcoal only where specified. No yellow, gold, purple, blue or beige. Composition: one complete object centered with 12% empty padding, fully visible with no cropping. Transparent background with genuine alpha, no floor, no cast shadow outside object, no backdrop, no text, no logos, no watermark. Square asset.",
+      "file": "cuevo-vinyl.png"
+    },
+    {
+      "name": "music-note",
+      "prompt": "Use case: stylized-concept. Asset type: isolated floating 3D illustration for Cuevo music app launch video. Subject: One bold chunky connected double eighth music note sculpted from glossy soft orange resin, rounded edges, three-quarter perspective, playful slight tilt. Style: premium playful 3D clay and satin resin product illustration, simple confident silhouette, polished rounded forms, soft studio illumination from upper left with realistic self shading. Palette: Cuevo orange #FF4D24, pale coral peach #FFDDD3, neutral white, charcoal only where specified. No yellow, gold, purple, blue or beige. Composition: one complete object centered with 12% empty padding, fully visible with no cropping. Transparent background with genuine alpha, no floor, no cast shadow outside object, no backdrop, no text, no logos, no watermark. Square asset.",
+      "file": "cuevo-music-note.png"
+    },
+    {
+      "name": "heart",
+      "prompt": "Use case: stylized-concept. Asset type: isolated floating 3D illustration for Cuevo music app launch video. Subject: One plump heart reaction sculpted from coral-orange glossy resin with soft peach sides, three-quarter view, subtle tilt, no speech bubble or extra marks. Style: premium playful 3D clay and satin resin product illustration, simple confident silhouette, polished rounded forms, soft studio illumination from upper left with realistic self shading. Palette: Cuevo orange #FF4D24, pale coral peach #FFDDD3, neutral white, charcoal only where specified. No yellow, gold, purple, blue or beige. Composition: one complete object centered with 12% empty padding, fully visible with no cropping. Transparent background with genuine alpha, no floor, no cast shadow outside object, no backdrop, no text, no logos, no watermark. Square asset.",
+      "file": "cuevo-heart.png"
+    }
+  ]
+}
