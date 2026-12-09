@@ -194,6 +194,8 @@ def _event_dict(event: RoomEvent) -> dict[str, object]:
     response = _event_response(event)
     legacy_payload = {
         "room.created": {},
+        "room.member.joined": {"change": "participants"},
+        "room.member.left": {"change": "participants"},
         "room.queue.updated": {"change": "queue"},
         "room.playback.updated": {"change": "playback"},
         "room.updated": {"change": "room"},
@@ -242,13 +244,14 @@ def _commit_and_emit(
     request: Request,
     db: Session,
     room_id: UUID,
-    event: RoomEvent | None,
+    event: RoomEvent | list[RoomEvent] | None,
     *,
     close_after_publish: bool = False,
 ) -> None:
-    value = _event_dict(event) if event is not None else None
+    events = event if isinstance(event, list) else [event] if event is not None else []
+    values = [_event_dict(item) for item in events]
     db.commit()
-    if value is not None:
+    for value in values:
         _emit_after_commit(
             request,
             db,
@@ -1613,10 +1616,50 @@ def respond_to_room_invitation(
         select(RoomInvitation)
         .where(RoomInvitation.id == invitation_id)
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if invitation is None:
         raise not_found()
+
+    def add_membership_event_if_missing() -> RoomEvent | None:
+        existing_member_id = db.scalar(
+            select(RoomMembership.id).where(
+                RoomMembership.room_id == room.id,
+                RoomMembership.account_id == principal.account.id,
+            )
+        )
+        if existing_member_id is not None:
+            return None
+        member = RoomMembership(
+            room_id=room.id,
+            account_id=principal.account.id,
+            role="member",
+        )
+        room.memberships.append(member)
+        db.add(member)
+        db.flush()
+        return add_event(
+            db,
+            room,
+            actor_id=principal.account.id,
+            event_type="room.member.joined",
+        )
+
     if invitation.status != "pending":
+        if room.status == "active" and invitation.status == body.response:
+            membership_event = (
+                add_membership_event_if_missing()
+                if body.response == "accepted"
+                else None
+            )
+            response = invitation_response(invitation)
+            _commit_and_emit(
+                request,
+                db,
+                room.id,
+                membership_event,
+            )
+            return response
         raise APIError(
             409,
             "INVITATION_NOT_PENDING",
@@ -1626,7 +1669,7 @@ def respond_to_room_invitation(
         raise APIError(409, "ROOM_ENDED", "This room has ended.")
     invitation.status = body.response
     invitation.updated_at = utc_now()
-    event = add_event(
+    invitation_event = add_event(
         db,
         room,
         actor_id=principal.account.id,
@@ -1641,7 +1684,7 @@ def respond_to_room_invitation(
     create_notification(
         db,
         recipient_account_id=room.host_account_id,
-        producer_event_id=event.id,
+        producer_event_id=invitation_event.id,
         kind="room_activity",
         actor_account_id=principal.account.id,
         destination=DestinationReference(type="room", id=room.id),
@@ -1650,8 +1693,13 @@ def respond_to_room_invitation(
             "invitationStatus": invitation.status,
         },
     )
+    events = [invitation_event]
+    if body.response == "accepted":
+        membership_event = add_membership_event_if_missing()
+        if membership_event is not None:
+            events.append(membership_event)
     response = invitation_response(invitation)
-    _commit_and_emit(request, db, room.id, event)
+    _commit_and_emit(request, db, room.id, events)
     return response
 
 
@@ -1688,8 +1736,9 @@ def revoke_room_invitation(
         )
     )
     if member is not None:
+        room.memberships.remove(member)
         db.delete(member)
-    event = add_event(
+    invitation_event = add_event(
         db,
         room,
         actor_id=principal.account.id,
@@ -1704,7 +1753,7 @@ def revoke_room_invitation(
     create_notification(
         db,
         recipient_account_id=invitation.invitee_account_id,
-        producer_event_id=event.id,
+        producer_event_id=invitation_event.id,
         kind="room_invitation",
         actor_account_id=principal.account.id,
         destination=DestinationReference(type="room", id=room.id),
@@ -1714,7 +1763,17 @@ def revoke_room_invitation(
         },
     )
     response = invitation_response(invitation)
-    _commit_and_emit(request, db, room.id, event)
+    events = [invitation_event]
+    if member is not None:
+        events.append(
+            add_event(
+                db,
+                room,
+                actor_id=principal.account.id,
+                event_type="room.member.left",
+            )
+        )
+    _commit_and_emit(request, db, room.id, events)
     return response
 
 

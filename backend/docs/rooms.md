@@ -8,12 +8,12 @@ All routes require an F02 bearer access token. IDs are opaque UUIDs. A host is d
 
 - Public active rooms are discoverable and searchable by name. Any authenticated account may read and preview a public room. Joining is required before suggesting or voting; `voteEligibility: "everyone"` makes every joined participant eligible without an invitation.
 - Room genre is optional and must match a genre in the static song catalog, case-insensitively; responses use the catalog's canonical spelling. Listing supports an exact genre filter. No genre is inferred for existing rooms.
-- Private rooms are accessible only to the host and accounts with an accepted invitation. An accepted invite grants read access, but does not add a participant until the invitee joins. Only the host can send/revoke an invitation; any existing account may be invited. Invitees accept or decline.
+- Private rooms are accessible only to the host and accounts with an accepted invitation. Accepting an invitation to an active room atomically adds the invitee as a participant in both public and private rooms. A public invitee who had already joined remains one participant. Declining creates no membership. Only the host can send/revoke an invitation; any existing account may be invited.
 - A public visitor has the `visitor` role and is not included in participant counts. Counts include accepted participants (the host is one). Public room participant summaries include opaque account ID, role and join time. Private participants and counts are returned only to an authorized viewer.
 - The host is an implicit participant and cannot leave; only the host can end the room. Ended is terminal. Ended rooms leave discovery, reject writes and remain readable to the host and existing participants/invitees.
 - Hosts may assign one opaque UUID discovery identifier to an active room, rotate it, or revoke it. Rotation/revocation invalidate the previous value; room end revokes the active mapping in the same transaction. The identifier is an application UUID, not a Bluetooth address, personal information, or account token.
 - Authenticated discovery lookup is rate-limited to 30 requests per account and 120 per client IP per fixed minute. It returns only the room ID, name, description, visibility, and active status after the normal room access check. Unknown, revoked, ended, and inaccessible identifiers all return `404 NOT_FOUND`. Discovery never joins a room, creates an invitation, or grants voting permission.
-- A private room's accepted invitation alone grants read access. The six-symbol join code is an additional check only for explicit code redemption; it never grants private access to a non-invitee. Public visitors may redeem a code to join, though they can also use the public Join endpoint without a code.
+- An accepted invitation grants private-room access; accepting while the room is active also creates participant membership. The six-symbol join code is an additional check only for explicit code redemption; it never grants private access to a non-invitee. Public visitors may redeem a code to join, though they can also use the public Join endpoint without a code.
 - Codes use the alphabet `23456789ABCDEFGHJKLMNPQRSTUVWXYZ`, are six cryptographically random characters, are stored only as an HMAC digest using the configured auth secret, expire after 24 hours, and are returned only when issued or rotated by the host. Rotation replaces the previous code; host revocation disables it immediately. Repeated redemption while active is safe and does not create duplicate membership. Invalid, expired, revoked and private non-invitee redemption responses are indistinguishable `404`s. Failures are throttled at five per account and IP per fixed 15-minute window; further failures return `429 RATE_LIMITED`.
 
 ## Routes
@@ -33,7 +33,7 @@ All routes require an F02 bearer access token. IDs are opaque UUIDs. A host is d
 | `POST /api/v1/rooms/{roomId}/invitations` | Host invites an existing account by `inviteeAccountId` |
 | `GET /api/v1/rooms/invitations` | Caller-owned pending invitation inbox |
 | `GET /api/v1/rooms/{roomId}/invitations` | Host-only pending outgoing invitation list for restart/device recovery |
-| `POST /api/v1/rooms/invitations/{invitationId}/respond` | Invitee accepts or declines |
+| `POST /api/v1/rooms/invitations/{invitationId}/respond` | Invitee accepts and joins an active room, or declines without joining |
 | `DELETE /api/v1/rooms/{roomId}/invitations/{invitationId}` | Host revokes pending/accepted invitation and any membership |
 | `POST /api/v1/rooms/{roomId}/join-code` | Host rotates/creates code; the response includes code and expiry once |
 | `DELETE /api/v1/rooms/{roomId}/join-code` | Host revokes current code |
@@ -80,6 +80,17 @@ pending invitees and unrelated viewers cannot use it to enumerate invitees.
 Ended rooms cannot be managed and return `409 ROOM_ENDED`.
 
 Join and leave requests include `expectedRevision` and a fresh `operationId`. Stale mutations return `409 REVISION_CONFLICT`. Updating a room to private removes existing public-only memberships while retaining the host and accepted-invitee memberships. Invitee revocation removes private-room access immediately, including any membership.
+
+Accepting a pending invitation returns the existing `RoomInvitationResponse` with
+`roomId` and `status: "accepted"`. The invitee is already a participant when
+the response succeeds; the client can immediately fetch
+`GET /api/v1/rooms/{roomId}` for its `viewerRole`, permissions, roster and count.
+There is no second Join request. An identical repeated response returns `200`
+without incrementing the room revision or adding another membership. Decline
+returns `status: "declined"` and does not create membership. An invitation
+cannot be accepted after its room has ended (`409 ROOM_ENDED`); responding to
+an invitation already in another terminal status returns
+`409 INVITATION_NOT_PENDING`.
 
 The exact code request is:
 
@@ -140,7 +151,7 @@ and a bounded structured payload; it never includes invitation codes, tokens,
 free-form notification text, or private profile fields. Private-room access
 uses the same `404 NOT_FOUND` behavior as room reads.
 
-Invitation create/revoke uses the existing F06 notification producer within the room transaction; notification destinations are opaque `room` references and do not grant access. Every destination is authorized again by the room API. Invitation records are recipient-scoped for response, while only the host may revoke them.
+Invitation create/revoke and response use the existing F06 notification producer within the room transaction; notification destinations are opaque `room` references and do not grant access. Every destination is authorized again by the room API. Invitation records are recipient-scoped for response, while only the host may revoke them. Accepting a pending invitation commits a `room.invitation.updated` event, followed by `room.member.joined` when a membership was newly created. Revoking an accepted invitation commits `room.invitation.updated`, followed by `room.member.left` when membership was removed. These events have consecutive room revisions and publish in order only after commit. The join/leave event payload is `{ "change": "participants" }` so subscribers refresh roster/count. If already a member, acceptance emits only the invitation update. Decline emits only the invitation update. An idempotent repeated response with no state change emits no event.
 
 Room changes are stored as revisioned `room_events`. WebSocket delivery begins only after commit and emits no private invitation payload or viewer-specific capabilities. Subscriptions re-check the account session and current room authorization on event delivery and heartbeat. A room access revocation closes that subscriber; ending a room publishes to remaining authorized subscribers and closes subscriptions. WebSocket fan-out is process-local, as with playlists; a multi-worker deployment needs a shared broker before claiming cross-process delivery.
 

@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from uuid import UUID, uuid4
 
@@ -15,7 +16,7 @@ from app.core.config import get_settings
 from app.db.base import Base
 from app.db.session import get_db_engine
 from app.main import create_app
-from app.rooms.models import RoomDiscoveryMapping, RoomJoinCode
+from app.rooms.models import RoomDiscoveryMapping, RoomJoinCode, RoomMembership
 
 
 @pytest.fixture
@@ -305,7 +306,7 @@ def test_room_genre_catalog_filter_and_room_activity_history(room_api) -> None:
 
 
 def test_private_room_invite_access_search_counts_and_revocation(room_api) -> None:
-    client, delivery, _engine, _app = room_api
+    client, delivery, engine, _app = room_api
     host_id, host_headers = _create_user(
         client, delivery, "room-private-host@example.com"
     )
@@ -369,8 +370,20 @@ def test_private_room_invite_access_search_counts_and_revocation(room_api) -> No
     }
     assert _respond(client, invitation["id"], stranger_headers).status_code == 404
 
-    accepted = _respond(client, invitation["id"], invitee_headers)
-    assert accepted.status_code == 200, accepted.text
+    with client.websocket_connect(
+        f"/api/v1/rooms/{room_id}/events?afterRevision=2",
+        headers=host_headers,
+    ) as websocket:
+        accepted = _respond(client, invitation["id"], invitee_headers)
+        assert accepted.status_code == 200, accepted.text
+        invitation_event = websocket.receive_json()
+        assert invitation_event["type"] == "room.invitation.updated"
+        assert invitation_event["revision"] == "3"
+        assert invitation_event["payload"] == {"change": "invitation"}
+        membership_event = websocket.receive_json()
+        assert membership_event["type"] == "room.member.joined"
+        assert membership_event["revision"] == "4"
+        assert membership_event["payload"] == {"change": "participants"}
     host_notifications = client.get(
         "/api/v1/notifications", headers=host_headers
     ).json()["items"]
@@ -384,30 +397,36 @@ def test_private_room_invite_access_search_counts_and_revocation(room_api) -> No
     assert accepted_notification["action"]["status"] == "accepted"
     invitee_room = client.get(f"/api/v1/rooms/{room_id}", headers=invitee_headers)
     assert invitee_room.status_code == 200
-    assert invitee_room.json()["viewerRole"] == "visitor"
-    assert invitee_room.json()["participantsCount"] == 1
-    assert invitee_room.json()["permissions"]["canVote"] is False
+    assert invitee_room.json()["viewerRole"] == "member"
+    assert invitee_room.json()["participantsCount"] == 2
+    assert invitee_room.json()["permissions"]["canJoin"] is False
+    assert invitee_room.json()["permissions"]["canLeave"] is True
+    assert invitee_room.json()["permissions"]["canVote"] is True
+    assert str(invitee_id) in {
+        participant["accountId"]
+        for participant in invitee_room.json()["participants"]
+    }
     invitee_search = client.get(
         "/api/v1/rooms?q=private+access", headers=invitee_headers
     )
     assert [item["id"] for item in invitee_search.json()["items"]] == [room_id]
 
-    joined = client.post(
-        f"/api/v1/rooms/{room_id}/join",
-        headers=invitee_headers,
-        json={
-            "expectedRevision": invitee_room.json()["revision"],
-            "operationId": str(uuid4()),
-        },
-    )
-    assert joined.status_code == 200, joined.text
-    assert joined.json()["participantsCount"] == 2
-    assert joined.json()["permissions"]["canVote"] is True
-
-    revoked = client.delete(
-        f"/api/v1/rooms/{room_id}/invitations/{invitation['id']}",
+    with client.websocket_connect(
+        f"/api/v1/rooms/{room_id}/events?afterRevision=4",
         headers=host_headers,
-    )
+    ) as websocket:
+        revoked = client.delete(
+            f"/api/v1/rooms/{room_id}/invitations/{invitation['id']}",
+            headers=host_headers,
+        )
+        invitation_event = websocket.receive_json()
+        assert invitation_event["type"] == "room.invitation.updated"
+        assert invitation_event["revision"] == "5"
+        assert invitation_event["payload"] == {"change": "invitation"}
+        membership_event = websocket.receive_json()
+        assert membership_event["type"] == "room.member.left"
+        assert membership_event["revision"] == "6"
+        assert membership_event["payload"] == {"change": "participants"}
     assert revoked.status_code == 200
     assert client.get(f"/api/v1/rooms/{room_id}", headers=invitee_headers).status_code == 404
     assert client.get(f"/api/v1/rooms/{room_id}", headers=stranger_headers).status_code == 404
@@ -423,6 +442,17 @@ def test_private_room_invite_access_search_counts_and_revocation(room_api) -> No
     )
     assert revoked_notification["details"]["invitationStatus"] == "revoked"
     assert revoked_notification["action"]["status"] == "revoked"
+    host_room_after_revoke = client.get(
+        f"/api/v1/rooms/{room_id}", headers=host_headers
+    )
+    assert host_room_after_revoke.json()["participantsCount"] == 1
+    with Session(engine) as db:
+        assert db.scalar(
+            select(RoomMembership.id).where(
+                RoomMembership.room_id == UUID(room_id),
+                RoomMembership.account_id == invitee_id,
+            )
+        ) is None
 
     current_room = client.get(f"/api/v1/rooms/{room_id}", headers=host_headers)
     declined_invitation = _invitation(
@@ -439,6 +469,26 @@ def test_private_room_invite_access_search_counts_and_revocation(room_api) -> No
         "declined",
     )
     assert declined.status_code == 200
+    room_after_decline = client.get(
+        f"/api/v1/rooms/{room_id}", headers=host_headers
+    )
+    repeated_decline = _respond(
+        client,
+        declined_invitation["id"],
+        stranger_headers,
+        "declined",
+    )
+    assert repeated_decline.status_code == 200, repeated_decline.text
+    assert client.get(
+        f"/api/v1/rooms/{room_id}", headers=host_headers
+    ).json()["revision"] == room_after_decline.json()["revision"]
+    with Session(engine) as db:
+        assert db.scalar(
+            select(RoomMembership.id).where(
+                RoomMembership.room_id == UUID(room_id),
+                RoomMembership.account_id == stranger_id,
+            )
+        ) is None
     decline_notification = next(
         item
         for item in client.get(
@@ -473,6 +523,147 @@ def test_private_room_invite_access_search_counts_and_revocation(room_api) -> No
     assert client.get(
         f"/api/v1/rooms/{transitioning['id']}", headers=stranger_headers
     ).status_code == 404
+
+
+def test_accepting_public_invitation_for_existing_member_does_not_duplicate_membership(
+    room_api,
+) -> None:
+    client, delivery, engine, _app = room_api
+    _host_id, host_headers = _create_user(
+        client, delivery, "room-invite-existing-host@example.com"
+    )
+    invitee_id, invitee_headers = _create_user(
+        client, delivery, "room-invite-existing-member@example.com"
+    )
+    room = _create_room(client, host_headers, name="Already joined invite")
+    room_id = room["id"]
+
+    joined = client.post(
+        f"/api/v1/rooms/{room_id}/join",
+        headers=invitee_headers,
+        json={"expectedRevision": "1", "operationId": str(uuid4())},
+    )
+    assert joined.status_code == 200, joined.text
+    invitation = _invitation(
+        client,
+        room_id,
+        host_headers,
+        invitee_id,
+        joined.json()["revision"],
+    )
+
+    accepted = _respond(client, invitation["id"], invitee_headers)
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["status"] == "accepted"
+    after_accept = client.get(f"/api/v1/rooms/{room_id}", headers=invitee_headers)
+    assert after_accept.status_code == 200
+    assert after_accept.json()["viewerRole"] == "member"
+    assert after_accept.json()["participantsCount"] == 2
+    assert after_accept.json()["permissions"]["canJoin"] is False
+
+    repeated = _respond(client, invitation["id"], invitee_headers)
+    assert repeated.status_code == 200, repeated.text
+    after_repeat = client.get(f"/api/v1/rooms/{room_id}", headers=invitee_headers)
+    assert after_repeat.json()["revision"] == after_accept.json()["revision"]
+    assert after_repeat.json()["participantsCount"] == 2
+    with Session(engine) as db:
+        assert len(
+            db.scalars(
+                select(RoomMembership).where(
+                    RoomMembership.room_id == UUID(room_id),
+                    RoomMembership.account_id == invitee_id,
+                )
+            ).all()
+        ) == 1
+
+
+def test_concurrent_accept_responses_create_one_membership_and_join_event(room_api) -> None:
+    client, delivery, engine, app = room_api
+    _host_id, host_headers = _create_user(
+        client, delivery, "room-invite-race-host@example.com"
+    )
+    invitee_id, invitee_headers = _create_user(
+        client, delivery, "room-invite-race-member@example.com"
+    )
+    room = _create_room(client, host_headers, name="Concurrent invite accept")
+    invitation = _invitation(
+        client, room["id"], host_headers, invitee_id, "1"
+    )
+
+    def accept() -> tuple[int, dict]:
+        with TestClient(app, raise_server_exceptions=False) as concurrent_client:
+            response = _respond(
+                concurrent_client, invitation["id"], invitee_headers
+            )
+        return response.status_code, response.json()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _index: accept(), range(2)))
+    assert [status for status, _body in results] == [200, 200]
+    assert all(body["status"] == "accepted" for _status, body in results)
+
+    snapshot = client.get(
+        f"/api/v1/rooms/{room['id']}", headers=invitee_headers
+    )
+    assert snapshot.status_code == 200
+    assert snapshot.json()["viewerRole"] == "member"
+    assert snapshot.json()["participantsCount"] == 2
+    events = client.get(
+        f"/api/v1/rooms/{room['id']}/activity?limit=50", headers=host_headers
+    )
+    assert events.status_code == 200
+    event_types = [item["type"] for item in events.json()["items"]]
+    assert event_types.count("room.member.joined") == 1
+    assert event_types.count("room.invitation.updated") == 2
+    detail = client.get(
+        f"/api/v1/rooms/{room['id']}/participants", headers=invitee_headers
+    )
+    assert detail.status_code == 200
+    assert detail.json()["viewerRole"] == "member"
+    assert detail.json()["participantsCount"] == 2
+    assert detail.json()["permissions"]["canJoin"] is False
+    assert detail.json()["permissions"]["canLeave"] is True
+    assert detail.json()["permissions"]["canVote"] is True
+    assert str(invitee_id) in {
+        participant["accountId"] for participant in detail.json()["participants"]
+    }
+    with Session(engine) as db:
+        memberships = db.scalars(
+            select(RoomMembership).where(
+                RoomMembership.room_id == UUID(room["id"]),
+                RoomMembership.account_id == invitee_id,
+            )
+        ).all()
+        assert len(memberships) == 1
+
+
+def test_pending_invitation_cannot_be_accepted_after_room_ends(room_api) -> None:
+    client, delivery, engine, _app = room_api
+    _host_id, host_headers = _create_user(
+        client, delivery, "room-invite-ended-host@example.com"
+    )
+    invitee_id, invitee_headers = _create_user(
+        client, delivery, "room-invite-ended-member@example.com"
+    )
+    room = _create_room(client, host_headers, name="Ended invited room")
+    invitation = _invitation(client, room["id"], host_headers, invitee_id, "1")
+    ended = client.post(
+        f"/api/v1/rooms/{room['id']}/end",
+        headers=host_headers,
+        json={"expectedRevision": "2", "operationId": str(uuid4())},
+    )
+    assert ended.status_code == 200, ended.text
+
+    response = _respond(client, invitation["id"], invitee_headers)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "ROOM_ENDED"
+    with Session(engine) as db:
+        assert db.scalar(
+            select(RoomMembership.id).where(
+                RoomMembership.room_id == UUID(room["id"]),
+                RoomMembership.account_id == invitee_id,
+            )
+        ) is None
 
 
 def test_private_join_code_rotation_expiry_replay_and_throttling(room_api) -> None:

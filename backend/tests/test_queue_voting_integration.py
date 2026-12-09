@@ -958,10 +958,17 @@ def test_public_private_invitation_current_track_and_ended_restrictions(queue_ap
     )
     assert after_revoke.status_code == 404
 
+    host_snapshot = client.get(
+        f"/api/v1/rooms/{private_id}", headers=host_headers
+    )
+    assert host_snapshot.status_code == 200
     ended = client.post(
         f"/api/v1/rooms/{private_id}/end",
         headers=host_headers,
-        json={"expectedRevision": "7", "operationId": str(uuid4())},
+        json={
+            "expectedRevision": host_snapshot.json()["revision"],
+            "operationId": str(uuid4()),
+        },
     )
     assert ended.status_code == 200, ended.text
     after_end = client.get(
