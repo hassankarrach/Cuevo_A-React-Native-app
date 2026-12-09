@@ -124,7 +124,7 @@ There is no playback SDK or mobile integration, and real-device queue playback r
 
 Persistent server-side Free/Plus demonstration switching is available under `/api/v1/subscriptions`.
 
-Plus only enables the optional invited-only playlist editing policy. No mandatory feature is paywalled, and no payment or paid activation is processed. Offers have no price/currency fields.
+Plus only enables the optional invited-only playlist editing policy. The offer publishes display-only text for “First month free · 99 DH/month after”; its 30-day demo expires to Free and does not renew. A saved demo payment method is required before activation, and only masked summaries are stored. No mandatory feature is paywalled, and no payment or paid activation is processed.
 
 See the [subscription contract](docs/subscriptions.md) for lifecycle, idempotency, expiry, replay authorization and exact response shapes.
 
@@ -273,6 +273,8 @@ To apply the migrations to the isolated test database, set `DATABASE_URL` to `cu
 
 `0018_account_realtime` adds durable account-scoped invalidation cursors, transactional PostgreSQL notification triggers, cross-worker room/playlist event fanout, and playlist deletion recovery for connected clients. Apply it with `alembic upgrade head` before starting workers. All workers must use the same PostgreSQL database. See [notification and realtime contracts](docs/notifications.md).
 
+`0019_demo_payment_methods` stores account-scoped demo payment-method summaries using only the last four digits and default-selection state. It contains no full card number, CVV, or cardholder fields. Apply it with `alembic upgrade head` before using the subscription payment-method API. See [subscription contracts](docs/subscriptions.md).
+
 Migrations never seed demo data.
 
 ### Upgrading databases stamped with the original 0014 revision ID
@@ -300,9 +302,9 @@ alembic upgrade head
 alembic current
 ```
 
-The upgrade should apply every migration after 0014 that is not already present and report `0018_account_realtime (head)`. If any precondition, row count, or output differs, stop and restore/inspect the backup rather than stamping or editing the schema speculatively. Databases already stamped with the renamed 0014 revision or a later revision need no stamp repair; run `alembic upgrade head` normally.
+The upgrade should apply every migration after 0014 that is not already present and report `0019_demo_payment_methods (head)`. If any precondition, row count, or output differs, stop and restore/inspect the backup rather than stamping or editing the schema speculatively. Databases already stamped with the renamed 0014 revision or a later revision need no stamp repair; run `alembic upgrade head` normally.
 
-This repair path was validated on an isolated PostgreSQL 16 database through the then-current 0015 head by upgrading to 0014, simulating the old stored revision string, applying the guarded stamp update above, and running `alembic upgrade head`. The stamp repair changes no application rows or schema. The same normal upgrade command now also applies later revisions through `0018_account_realtime`.
+This repair path was validated on an isolated PostgreSQL 16 database through the then-current 0015 head by upgrading to 0014, simulating the old stored revision string, applying the guarded stamp update above, and running `alembic upgrade head`. The stamp repair changes no application rows or schema. The same normal upgrade command now also applies later revisions through `0019_demo_payment_methods`.
 
 ## Tests
 

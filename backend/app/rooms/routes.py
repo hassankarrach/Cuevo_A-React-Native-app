@@ -98,6 +98,7 @@ from app.rooms.service import (
     request_fingerprint,
     require_active_room,
     require_room_read,
+    require_queue_policy_eligibility,
     require_queue_vote_eligibility,
     queue_snapshot,
     record_queue_operation,
@@ -1179,7 +1180,7 @@ def remove_room_suggestion(
     db: Session = Depends(get_db),
 ) -> QueueSnapshot:
     room = require_active_room(db, room_id, principal.account.id)
-    require_queue_vote_eligibility(db, room, principal.account.id)
+    require_queue_policy_eligibility(db, room, principal.account.id)
     data = {
         "expectedRevision": body.expected_revision,
         "operationId": str(body.operation_id),

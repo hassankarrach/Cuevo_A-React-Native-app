@@ -249,7 +249,7 @@ An adapter can derive ordered UI `songIds` from entries. Metadata editor current
 
 The [room lifecycle/access contract](rooms.md) is implemented. Its fields are name, description, host, visibility, lifecycle, participants/count, viewer role/capabilities, join/leave, invitations and join codes. Genre and playback summary are not part of the current room API. Location/time voting remains unavailable.
 
-Approved room behavior: public active rooms are discoverable and readable and votable by any authenticated account without Join; Join is optional and only adds a participant. Private room read access is limited to accepted invitees and the host. An accepted invite grants read access but not roster membership. The host alone invites/revokes, and only the host ends a room; ended is terminal. Public participant summaries are visible to public viewers, while private summaries require room access. Visibility and vote eligibility are separate; public/everyone is the default.
+The earlier approved room behavior allowed public votes without Join. It was superseded by the owner on 2026-12-09: public active rooms remain discoverable/readable, but visitors must join before suggesting or voting. `everyone` means every joined participant. Private invitation/read rules, host authority, and terminal room ending remain unchanged. See [`rooms.md`](rooms.md) and [`voting.md`](voting.md) for the current contract.
 
 The room policy model represents `everyone | invitees`; selecting invitees requires a room-policy license, which is not yet implemented. The policy is therefore not selectable through the current API. Location/time rules, latitude/longitude, radius, time window, timezone, evidence age/accuracy, denied-permission behavior, and licensing remain unresolved under D-06. Do not use profile city text or BLE proximity as trusted GPS evidence.
 
@@ -339,9 +339,7 @@ Queue/vote changes, playback transitions, room end, native notifications and oth
 
 ### Subscriptions
 
-Agreed goal: Free/Plus offers and persisted, server-enforced switching. Current UI shows Plus at 99 DH; this is display copy, not an approved billing catalog, tax/currency contract or final entitlement list. Define currency/amount units, period, benefits, effective dates, expiry and downgrade behavior. Keep all mandatory defaults usable. Account badge state must derive from server entitlements, independently of email verification.
-
-Real payment processing and provider are open. If selected, tokenize through the provider; backend accepts provider references and returns masked summaries. Never store/log raw PAN or CVV. Verify webhooks and make activation/refunds/renewals idempotent. A locally saved summary is not an activated subscription.
+Owner-confirmed demo behavior (2026-12-09): Plus displays “First month free · 99 DH/month after” and requires an account-scoped saved demo payment method before activation. Only masked summaries persist; never store/log the full number, CVV or cardholder input. The existing 30-day Plus demo is the free first month, then it expires to Free without renewal or charge. Deleting a method does not cancel an active demo; a saved method is required again for a later activation. No real payment provider or processing is part of this change. See [`subscriptions.md`](subscriptions.md) for API routes and response shapes.
 
 ### Offline
 
@@ -383,7 +381,7 @@ Existing scope, host-only audio and deferred fetch integration do not need reope
 | Avatar upload | Deferred pending approved durable object-storage and URL/access contract | Provide image-picker payload capabilities and review failure UX when resumed |
 | Verified badge | No badge until a distinct verified-account status exists | Define that status before exposing a badge |
 | Default permissions | Public/everyone defaults and capability response | Fix current private playlist default and unfinished policy UI later |
-| Voting | F09 implements atomic set/withdraw votes and ranking; room visibility remains separate from eligibility | Public visitors can read/vote without Join; invitee-only licensing and location/time remain disabled pending D-06 gates; F10 must share the queue cutoff lock |
+| Voting | F09 implements atomic set/withdraw votes and ranking; room visibility remains separate from eligibility | Public visitors may read/preview but must Join before queue mutations; invitee-only licensing and location/time remain disabled pending D-06 gates; F10 must share the queue cutoff lock |
 | Invitations/codes | F08 contract in [rooms.md](./rooms.md): host-only invite/revoke, accepted invite read access, code does not grant private access, 32-symbol alphabet, six characters, 24-hour expiry, rotation/revocation and account/IP throttling | Review invite acceptance and six-character UI integration; a code is required only on explicit redemption |
 | Location/time | Deferred: no policy/evidence field is trusted until D-06 and client evidence limitations are approved | Radius/time rules, consent/denial UX and required native location support |
 | Playback provider | Catalog/provider identity adapter and state protocol | Real-phone SDK feasibility; jointly select provider and account requirements |

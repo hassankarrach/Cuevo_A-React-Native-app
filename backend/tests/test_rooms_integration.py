@@ -138,7 +138,7 @@ def test_public_discovery_visitor_join_leave_and_host_permissions(room_api) -> N
     assert snapshot.status_code == 200
     assert snapshot.json()["viewerRole"] == "visitor"
     assert snapshot.json()["participantsCount"] == 1
-    assert snapshot.json()["permissions"]["canVote"] is True
+    assert snapshot.json()["permissions"]["canVote"] is False
     assert snapshot.json()["permissions"]["canJoin"] is True
 
     joined = client.post(
@@ -150,6 +150,7 @@ def test_public_discovery_visitor_join_leave_and_host_permissions(room_api) -> N
     assert joined.json()["viewerRole"] == "member"
     assert joined.json()["participantsCount"] == 2
     assert joined.json()["permissions"]["canLeave"] is True
+    assert joined.json()["permissions"]["canVote"] is True
 
     left = client.post(
         f"/api/v1/rooms/{room['id']}/leave",
@@ -162,6 +163,7 @@ def test_public_discovery_visitor_join_leave_and_host_permissions(room_api) -> N
     assert left.status_code == 200, left.text
     assert left.json()["viewerRole"] == "visitor"
     assert left.json()["participantsCount"] == 1
+    assert left.json()["permissions"]["canVote"] is False
     host_leave = client.post(
         f"/api/v1/rooms/{room['id']}/leave",
         headers=host_headers,
@@ -384,7 +386,7 @@ def test_private_room_invite_access_search_counts_and_revocation(room_api) -> No
     assert invitee_room.status_code == 200
     assert invitee_room.json()["viewerRole"] == "visitor"
     assert invitee_room.json()["participantsCount"] == 1
-    assert invitee_room.json()["permissions"]["canVote"] is True
+    assert invitee_room.json()["permissions"]["canVote"] is False
     invitee_search = client.get(
         "/api/v1/rooms?q=private+access", headers=invitee_headers
     )
@@ -400,6 +402,7 @@ def test_private_room_invite_access_search_counts_and_revocation(room_api) -> No
     )
     assert joined.status_code == 200, joined.text
     assert joined.json()["participantsCount"] == 2
+    assert joined.json()["permissions"]["canVote"] is True
 
     revoked = client.delete(
         f"/api/v1/rooms/{room_id}/invitations/{invitation['id']}",

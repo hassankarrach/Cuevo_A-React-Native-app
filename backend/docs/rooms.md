@@ -6,7 +6,7 @@ All routes require an F02 bearer access token. IDs are opaque UUIDs. A host is d
 
 ## Agreed behavior
 
-- Public active rooms are discoverable and searchable by name. Any authenticated account may read and vote in a public/everyone room without joining. Join is optional and adds the account to the participant roster.
+- Public active rooms are discoverable and searchable by name. Any authenticated account may read and preview a public room. Joining is required before suggesting or voting; `voteEligibility: "everyone"` makes every joined participant eligible without an invitation.
 - Room genre is optional and must match a genre in the static song catalog, case-insensitively; responses use the catalog's canonical spelling. Listing supports an exact genre filter. No genre is inferred for existing rooms.
 - Private rooms are accessible only to the host and accounts with an accepted invitation. An accepted invite grants read access, but does not add a participant until the invitee joins. Only the host can send/revoke an invitation; any existing account may be invited. Invitees accept or decline.
 - A public visitor has the `visitor` role and is not included in participant counts. Counts include accepted participants (the host is one). Public room participant summaries include opaque account ID, role and join time. Private participants and counts are returned only to an authorized viewer.
@@ -72,7 +72,7 @@ Content-Type: application/json
 }
 ```
 
-The response includes an opaque server-generated `id`, `revision`, host ID, visibility, vote eligibility, participant count, `viewerRole`, and viewer-specific `permissions`. A visitor has `canRead`, `canVote`, and `canJoin` on an active public/everyone room, but is not a participant until joining. `canLeave` is only true for a non-host participant; `canManage` and `canInvite` are host-only. A create `operationId` is idempotent for the same host and request fingerprint; using it for different input returns `409 IDEMPOTENCY_CONFLICT`.
+The response includes an opaque server-generated `id`, `revision`, host ID, visibility, vote eligibility, participant count, `viewerRole`, and viewer-specific `permissions`. A signed-in public visitor can read and preview an active public/everyone room and has `canJoin: true`, while `canVote` remains false until they join. Joining makes `canVote` true for eligible rooms; leaving makes it false again. Host `canVote` remains true. `canLeave` is only true for a non-host participant; `canManage` and `canInvite` are host-only. A create `operationId` is idempotent for the same host and request fingerprint; using it for different input returns `409 IDEMPOTENCY_CONFLICT`.
 
 The host-only outgoing invitation list returns pending invitation IDs and
 invitee account IDs. It rechecks active-room read access and host ownership;
