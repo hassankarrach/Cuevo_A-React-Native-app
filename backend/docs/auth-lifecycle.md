@@ -14,11 +14,15 @@ The implemented account API is under `/api/v1`. It is independent of the mobile 
 | Parallel refresh | Strict single-use. One request may rotate; a simultaneous/stale request is treated as reuse and revokes the family. Clients must coordinate refreshes and must not retry an old token |
 | Password change | Revoke all other sessions and rotate the current session's access and refresh tokens |
 | Password reset | Revoke all sessions; require a new login after reset |
-| Email delivery | Local SMTP to Mailpit for development and in-memory capture in tests. No production email provider is configured |
+| Email delivery | Local SMTP to Mailpit for development, authenticated SMTP over STARTTLS/implicit TLS in production, and in-memory capture in tests |
 | Duplicate registration | `409 EMAIL_ALREADY_USED` |
 | Unverified login | Correct credentials for an unverified account receive `403 EMAIL_NOT_VERIFIED`; no session is issued |
 
 `AUTH_SECRET_KEY` must be a private random value of at least 32 characters. It keys challenge, bearer-token, and rate-limit digests. Do not log or commit it. Changing it invalidates issued challenges and tokens.
+
+Email verification and password-reset requests send their one-time codes to the account's email through the configured delivery adapter. A successful password login does not send an email or require a second code; adding email-based login MFA would require a separate auth contract and client flow.
+
+For production, configure `EMAIL_SMTP_HOST`, `EMAIL_SMTP_PORT`, `EMAIL_SMTP_USERNAME`, `EMAIL_SMTP_PASSWORD`, `EMAIL_SMTP_TLS_MODE`, and `EMAIL_FROM_ADDRESS`. Use `starttls` with the provider's STARTTLS port (commonly 587), or `ssl` with its implicit-TLS port (commonly 465). The sender address must use a domain verified with the mail provider. Username and password must be stored as deployment secrets, not in source control. The application rejects production configuration without a remote host, SMTP credentials, TLS, or a public sender domain. Mailpit remains the default local-development server and uses `none` TLS on port 1025.
 
 ## Browser access to the shared API
 
@@ -283,7 +287,7 @@ Rate-limit buckets are stored in PostgreSQL so they apply across API workers. Su
 | Password change | 5 per account and 10 per peer IP per 15 minutes |
 | Google sign-in/link/unlink | 20 per peer IP for sign-in; 5 per account and 10 per peer IP for link/unlink per 15 minutes |
 
-Development and test environments may override the per-window request maxima using `AUTH_RATE_LIMIT_*` settings. Each value must be an integer from 1 to 1000; windows and the separate five-failed-attempt challenge cap are fixed. The [safe local examples](../.env.example) raise request ceilings for simulator/test traffic. Production rejects non-default authentication rate limits and still refuses startup until a production email delivery adapter is approved. Production deployment is not ready.
+Development and test environments may override the per-window request maxima using `AUTH_RATE_LIMIT_*` settings. Each value must be an integer from 1 to 1000; windows and the separate five-failed-attempt challenge cap are fixed. The [safe local examples](../.env.example) raise request ceilings for simulator/test traffic. Production rejects non-default authentication rate limits and requires authenticated TLS SMTP settings. SMTP delivery code is ready for a configured provider; production deployment still needs platform-specific setup and broader operations review.
 
 The setting suffixes correspond to the operation and subject in the table; for example, `AUTH_RATE_LIMIT_LOGIN_EMAIL_15M` controls the per-email login maximum. PostgreSQL-backed buckets, keyed subject digests, direct peer-IP identification, and `Retry-After` calculation are unchanged.
 
@@ -312,4 +316,4 @@ PostgreSQL is bound to `127.0.0.1:5432`; Mailpit SMTP is `127.0.0.1:1025`, and i
 4. Repeat the documented requests using `demo@cuevo.test` and a throwaway local password. Read the one-time code only in Mailpit, then call verify and login. Use `/me`, refresh, and logout as above. For recovery, use reset request, read the code in Mailpit, and submit reset confirmation.
 5. To repeat from a clean **local development database only**, run `alembic downgrade 0001_initial` followed by `alembic upgrade head`, then repeat with the same demo address. Never run this reset against shared or production data. Codes are random on every request; there is no universal preview code. Tests use an in-memory email adapter and inspect the captured message without logging its active code.
 
-The application intentionally refuses `ENVIRONMENT=production` until a production email delivery adapter is separately approved and configured. Social-provider verification is implemented in this backend. Profile and friendship behavior is documented in the [profile/friendship contract](./profile-and-friendship.md); mobile credential storage remains a client responsibility.
+The application refuses `ENVIRONMENT=production` until authenticated TLS SMTP settings and a verified sender domain are configured. Social-provider verification is implemented in this backend. Profile and friendship behavior is documented in the [profile/friendship contract](./profile-and-friendship.md); mobile credential storage remains a client responsibility.

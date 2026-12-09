@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     auth_secret_key: SecretStr = Field(min_length=32)
     email_smtp_host: str = "127.0.0.1"
     email_smtp_port: int = Field(default=1025, ge=1, le=65535)
+    email_smtp_username: str | None = None
+    email_smtp_password: SecretStr | None = None
+    email_smtp_tls_mode: Literal["none", "starttls", "ssl"] = "none"
     email_from_address: str = "no-reply@cuevo.local"
     google_ios_client_id: str | None = None
     google_server_client_id: str | None = None
@@ -99,22 +102,25 @@ class Settings(BaseSettings):
 
     @field_validator("email_smtp_host")
     @classmethod
-    def require_local_email_smtp(cls, value: str) -> str:
-        if value.lower() == "localhost":
-            return value
-        try:
-            address = ip_address(value)
-        except ValueError as exc:
-            raise ValueError("EMAIL_SMTP_HOST must be a loopback address") from exc
-        if not address.is_loopback:
-            raise ValueError("EMAIL_SMTP_HOST must be a loopback address")
-        return value
+    def normalize_email_smtp_host(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("EMAIL_SMTP_HOST must not be empty")
+        return normalized
 
     @field_validator("google_ios_client_id", "google_server_client_id")
     @classmethod
     def normalize_optional_google_client_id(cls, value: str | None) -> str | None:
         if value is None:
             return value
+        normalized = value.strip()
+        return normalized or None
+
+    @field_validator("email_smtp_username")
+    @classmethod
+    def normalize_email_smtp_username(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         normalized = value.strip()
         return normalized or None
 
@@ -130,6 +136,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def require_isolated_test_database(self) -> "Settings":
+        if bool(self.email_smtp_username) != (self.email_smtp_password is not None):
+            raise ValueError(
+                "EMAIL_SMTP_USERNAME and EMAIL_SMTP_PASSWORD must be configured together"
+            )
         if self.environment == "production":
             changed_limits = [
                 name
@@ -141,9 +151,33 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "Authentication and client-action rate limits cannot be overridden in production"
                 )
-            raise ValueError(
-                "Production email delivery is not configured; approve a delivery adapter"
-            )
+            try:
+                host_is_loopback = ip_address(self.email_smtp_host).is_loopback
+            except ValueError:
+                host_is_loopback = self.email_smtp_host.lower() in {
+                    "localhost",
+                    "localhost.",
+                }
+            if (
+                host_is_loopback
+                or self.email_smtp_tls_mode == "none"
+                or not self.email_smtp_username
+                or self.email_smtp_password is None
+                or not self.email_smtp_password.get_secret_value().strip()
+            ):
+                raise ValueError(
+                    "Production email delivery requires a remote SMTP host, TLS, and credentials"
+                )
+            from_domain = self.email_from_address.rpartition("@")[2].lower()
+            if (
+                not from_domain
+                or "." not in from_domain
+                or from_domain.endswith((".local", ".test", ".invalid"))
+            ):
+                raise ValueError(
+                    "Production EMAIL_FROM_ADDRESS must use a verified public domain"
+                )
+            return self
         if self.environment != "test":
             return self
         if self.test_database_url is None:

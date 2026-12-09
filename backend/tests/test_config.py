@@ -156,18 +156,20 @@ def test_invalid_database_url_does_not_expose_credentials() -> None:
     assert secret not in str(error.value)
 
 
-def test_email_delivery_host_must_be_local() -> None:
-    with pytest.raises(ValidationError, match="loopback address"):
-        Settings(
-            database_url=DEVELOPMENT_DATABASE_URL,
-            auth_secret_key=AUTH_SECRET_KEY,
-            email_smtp_host="smtp.example.com",
-            _env_file=None,
-        )
+def test_remote_email_delivery_host_is_supported() -> None:
+    settings = Settings(
+        database_url=DEVELOPMENT_DATABASE_URL,
+        auth_secret_key=AUTH_SECRET_KEY,
+        email_smtp_host="smtp.example.com",
+        email_smtp_tls_mode="starttls",
+        _env_file=None,
+    )
+
+    assert settings.email_smtp_host == "smtp.example.com"
 
 
-def test_production_settings_require_an_approved_email_adapter() -> None:
-    with pytest.raises(ValidationError, match="Production email delivery is not configured"):
+def test_production_settings_require_authenticated_tls_smtp() -> None:
+    with pytest.raises(ValidationError, match="remote SMTP host, TLS, and credentials"):
         Settings(
             environment="production",
             database_url=DEVELOPMENT_DATABASE_URL,

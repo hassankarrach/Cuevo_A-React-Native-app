@@ -63,7 +63,7 @@ Client actions are rate limited using database-backed atomic buckets: default 12
 - **Supported PostgreSQL:** 16.
 - **Load-test topology:** one Uvicorn worker and PostgreSQL 16 in a dedicated Docker Compose project, both on the same local Linux host; loopback-only HTTP/database ports, no reverse proxy, no broker, no Redis, no production data.
 - **Realtime limitation:** WebSocket fan-out is process-local. The benchmark uses a single application worker and makes no multi-worker delivery claim.
-- **Production readiness:** not approved. `ENVIRONMENT=production` continues to fail closed while production email delivery is unavailable. Before deployment, approve TLS/proxy trust, secret management, log retention, backup/restore, alerting and multi-instance rate-limit/fan-out topology.
+- **Production readiness:** not approved. `ENVIRONMENT=production` now requires a remote authenticated TLS SMTP relay and verified sender domain. Before deployment, configure the selected mail provider and hosting platform, and review TLS/proxy trust, secret management, log retention, backup/restore, alerting and multi-instance rate-limit/fan-out topology.
 
 Use a clean checkout and the setup in [the backend README](../README.md). The supported setup applies all Alembic migrations to a fresh `cuevo_test` database, runs `alembic check`, then executes `python -m pytest -q`. The CI workflow repeats those steps against an isolated PostgreSQL 16 service. The repository has no configured Python lint or type-check commands; CI does not claim such checks.
 
