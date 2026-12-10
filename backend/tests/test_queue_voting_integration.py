@@ -96,6 +96,27 @@ def _song_ids(engine) -> list[UUID]:
         return list(db.scalars(select(Song.id).order_by(Song.id)).all())
 
 
+def _join_room(
+    client: TestClient,
+    room_id: str,
+    headers: dict[str, str],
+) -> dict:
+    snapshot = client.get(f"/api/v1/rooms/{room_id}", headers=headers)
+    assert snapshot.status_code == 200, snapshot.text
+    if snapshot.json()["viewerRole"] in {"host", "member"}:
+        return snapshot.json()
+    joined = client.post(
+        f"/api/v1/rooms/{room_id}/join",
+        headers=headers,
+        json={
+            "expectedRevision": snapshot.json()["revision"],
+            "operationId": str(uuid4()),
+        },
+    )
+    assert joined.status_code == 200, joined.text
+    return joined.json()
+
+
 def _suggest(
     client: TestClient,
     room_id: str,
@@ -156,6 +177,179 @@ def _playback_command(
             **fields,
         },
     )
+
+
+def test_public_room_queue_mutations_require_active_membership(queue_api) -> None:
+    client, delivery, engine, _app = queue_api
+    _host_id, host_headers = _create_user(
+        client, delivery, "room-membership-host@example.com"
+    )
+    _member_id, member_headers = _create_user(
+        client, delivery, "room-membership-member@example.com"
+    )
+    _visitor_id, visitor_headers = _create_user(
+        client, delivery, "room-membership-visitor@example.com"
+    )
+    room = _create_room(client, host_headers)
+    room_id = room["id"]
+    song_ids = _song_ids(engine)
+    host_entry = _suggest(client, room_id, host_headers, song_ids[0], "1")
+    assert host_entry.status_code == 200, host_entry.text
+    entry_id = host_entry.json()["items"][0]["id"]
+    revision = host_entry.json()["revision"]
+
+    for headers in (member_headers, visitor_headers):
+        detail = client.get(f"/api/v1/rooms/{room_id}", headers=headers)
+        assert detail.status_code == 200
+        assert detail.json()["viewerRole"] == "visitor"
+        assert detail.json()["permissions"]["canRead"] is True
+        assert detail.json()["permissions"]["canVote"] is False
+        assert detail.json()["permissions"]["canJoin"] is True
+        preview = client.get(f"/api/v1/rooms/{room_id}/queue", headers=headers)
+        assert preview.status_code == 200
+        assert preview.json()["items"][0]["id"] == entry_id
+        suggestion = _suggest(
+            client, room_id, headers, song_ids[1], revision
+        )
+        assert suggestion.status_code == 403
+        assert suggestion.json()["error"]["code"] == "ROOM_JOIN_REQUIRED"
+        vote = _vote(client, room_id, entry_id, headers, 1, revision)
+        assert vote.status_code == 403
+        assert vote.json()["error"]["code"] == "ROOM_JOIN_REQUIRED"
+
+    joined = _join_room(client, room_id, member_headers)
+    assert joined["viewerRole"] == "member"
+    assert joined["participantsCount"] == 2
+    assert joined["permissions"]["canVote"] is True
+    joined_snapshot = client.get(f"/api/v1/rooms/{room_id}", headers=member_headers)
+    assert joined_snapshot.status_code == 200
+    joined_accounts = {
+        item["accountId"] for item in joined_snapshot.json()["participants"]
+    }
+    assert joined_accounts == {
+        str(_host_id),
+        str(_member_id),
+    }
+    suggestion = _suggest(
+        client, room_id, member_headers, song_ids[1], joined["revision"]
+    )
+    assert suggestion.status_code == 200, suggestion.text
+    entry_ids = {item["id"] for item in suggestion.json()["items"]}
+    member_entry_id = next(entry for entry in entry_ids if entry != entry_id)
+    voted = _vote(
+        client,
+        room_id,
+        member_entry_id,
+        member_headers,
+        1,
+        suggestion.json()["revision"],
+    )
+    assert voted.status_code == 200, voted.text
+
+    left = client.post(
+        f"/api/v1/rooms/{room_id}/leave",
+        headers=member_headers,
+        json={
+            "expectedRevision": voted.json()["revision"],
+            "operationId": str(uuid4()),
+        },
+    )
+    assert left.status_code == 200, left.text
+    assert left.json()["viewerRole"] == "visitor"
+    assert left.json()["permissions"]["canVote"] is False
+    after_leave = client.get(
+        f"/api/v1/rooms/{room_id}", headers=member_headers
+    )
+    assert after_leave.status_code == 200
+    assert after_leave.json()["viewerRole"] == "visitor"
+    assert after_leave.json()["permissions"]["canVote"] is False
+    assert after_leave.json()["participantsCount"] == 1
+    assert [item["accountId"] for item in after_leave.json()["participants"]] == [
+        str(_host_id)
+    ]
+    for mutation in (
+        _suggest(client, room_id, member_headers, song_ids[2], left.json()["revision"]),
+        _vote(client, room_id, entry_id, member_headers, -1, left.json()["revision"]),
+        _suggest(client, room_id, visitor_headers, song_ids[2], left.json()["revision"]),
+        _vote(client, room_id, entry_id, visitor_headers, -1, left.json()["revision"]),
+    ):
+        assert mutation.status_code == 403
+        assert mutation.json()["error"]["code"] == "ROOM_JOIN_REQUIRED"
+
+    host_detail = client.get(f"/api/v1/rooms/{room_id}", headers=host_headers)
+    assert host_detail.json()["viewerRole"] == "host"
+    assert host_detail.json()["permissions"]["canVote"] is True
+
+
+def test_concurrent_join_and_vote_cannot_bypass_membership(queue_api) -> None:
+    client, delivery, engine, app = queue_api
+    _host_id, host_headers = _create_user(
+        client, delivery, "room-membership-race-host@example.com"
+    )
+    _visitor_id, visitor_headers = _create_user(
+        client, delivery, "room-membership-race-visitor@example.com"
+    )
+    room = _create_room(client, host_headers)
+    room_id = room["id"]
+    entry = _suggest(
+        client, room_id, host_headers, _song_ids(engine)[0], "1"
+    ).json()["items"][0]
+    initial_revision = "2"
+    operation_id = uuid4()
+
+    def join():
+        with TestClient(app, raise_server_exceptions=False) as concurrent_client:
+            response = concurrent_client.post(
+                f"/api/v1/rooms/{room_id}/join",
+                headers=visitor_headers,
+                json={
+                    "expectedRevision": initial_revision,
+                    "operationId": str(uuid4()),
+                },
+            )
+        return response.status_code, response.json()
+
+    def vote():
+        with TestClient(app, raise_server_exceptions=False) as concurrent_client:
+            response = _vote(
+                concurrent_client,
+                room_id,
+                entry["id"],
+                visitor_headers,
+                1,
+                initial_revision,
+                operation_id=operation_id,
+            )
+        return response.status_code, response.json()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        join_future = pool.submit(join)
+        vote_future = pool.submit(vote)
+        join_status, join_body = join_future.result()
+        vote_status, vote_body = vote_future.result()
+    assert join_status == 200, join_body
+    assert vote_status in {403, 409}, vote_body
+    assert vote_body["error"]["code"] in {"ROOM_JOIN_REQUIRED", "REVISION_CONFLICT"}
+
+    snapshot = client.get(f"/api/v1/rooms/{room_id}", headers=visitor_headers)
+    assert snapshot.status_code == 200
+    assert snapshot.json()["permissions"]["canVote"] is True
+    queue = client.get(
+        f"/api/v1/rooms/{room_id}/queue", headers=visitor_headers
+    )
+    assert queue.status_code == 200
+    assert queue.json()["items"][0]["myVote"] == 0
+    permitted_vote = _vote(
+        client,
+        room_id,
+        entry["id"],
+        visitor_headers,
+        1,
+        snapshot.json()["revision"],
+        operation_id=operation_id,
+    )
+    assert permitted_vote.status_code == 200, permitted_vote.text
+    assert permitted_vote.json()["items"][0]["myVote"] == 1
 
 
 def test_audius_catalog_mapping_flows_through_queue_and_idempotent_playback(
@@ -291,15 +485,16 @@ def test_suggestions_rank_by_net_score_then_stable_insertion_order(queue_api) ->
     room = _create_room(client, host_headers)
     room_id = room["id"]
     songs = _song_ids(engine)
-    first = _suggest(client, room_id, host_headers, songs[0], "1")
-    second = _suggest(client, room_id, voter_headers, songs[1], "2")
-    third = _suggest(client, room_id, host_headers, songs[2], "3")
+    _join_room(client, room_id, voter_headers)
+    first = _suggest(client, room_id, host_headers, songs[0], "2")
+    second = _suggest(client, room_id, voter_headers, songs[1], "3")
+    third = _suggest(client, room_id, host_headers, songs[2], "4")
     assert [first.status_code, second.status_code, third.status_code] == [200] * 3
     entry_ids = [item["id"] for item in third.json()["items"]]
     assert [item["insertionOrder"] for item in third.json()["items"]] == [0, 1, 2]
 
     voted = _vote(
-        client, room_id, entry_ids[1], voter_headers, 1, "4"
+        client, room_id, entry_ids[1], voter_headers, 1, "5"
     )
     assert voted.status_code == 200, voted.text
     snapshot = voted.json()
@@ -311,7 +506,7 @@ def test_suggestions_rank_by_net_score_then_stable_insertion_order(queue_api) ->
     assert [item["score"] for item in snapshot["items"]] == [1, 0, 0]
     assert snapshot["items"][0]["myVote"] == 1
     assert snapshot["items"][1]["myVote"] == 0
-    assert snapshot["revision"] == "5"
+    assert snapshot["revision"] == "6"
 
     # A different viewer gets their own vote state, not the previous viewer's.
     host_snapshot = client.get(
@@ -331,8 +526,9 @@ def test_vote_retry_change_and_withdraw_are_set_operations(queue_api) -> None:
         client, delivery, "queue-retry-voter@example.com"
     )
     room = _create_room(client, host_headers)
+    _join_room(client, room["id"], voter_headers)
     entry = _suggest(
-        client, room["id"], host_headers, _song_ids(engine)[0], "1"
+        client, room["id"], host_headers, _song_ids(engine)[0], "2"
     ).json()["items"][0]
 
     operation_id = uuid4()
@@ -342,7 +538,7 @@ def test_vote_retry_change_and_withdraw_are_set_operations(queue_api) -> None:
         entry["id"],
         voter_headers,
         1,
-        "2",
+        "3",
         operation_id=operation_id,
     )
     retried = _vote(
@@ -351,11 +547,11 @@ def test_vote_retry_change_and_withdraw_are_set_operations(queue_api) -> None:
         entry["id"],
         voter_headers,
         1,
-        "2",
+        "3",
         operation_id=operation_id,
     )
     assert plus_one.status_code == retried.status_code == 200
-    assert plus_one.json()["revision"] == retried.json()["revision"] == "3"
+    assert plus_one.json()["revision"] == retried.json()["revision"] == "4"
     assert plus_one.json()["items"][0]["score"] == 1
     reused = _vote(
         client,
@@ -363,18 +559,18 @@ def test_vote_retry_change_and_withdraw_are_set_operations(queue_api) -> None:
         entry["id"],
         voter_headers,
         -1,
-        "2",
+        "3",
         operation_id=operation_id,
     )
     assert reused.status_code == 409
     assert reused.json()["error"]["code"] == "IDEMPOTENCY_CONFLICT"
 
-    changed = _vote(client, room["id"], entry["id"], voter_headers, -1, "3")
+    changed = _vote(client, room["id"], entry["id"], voter_headers, -1, "4")
     assert changed.status_code == 200, changed.text
     assert changed.json()["items"][0]["score"] == -1
     assert changed.json()["items"][0]["myVote"] == -1
 
-    withdrawn = _vote(client, room["id"], entry["id"], voter_headers, 0, "4")
+    withdrawn = _vote(client, room["id"], entry["id"], voter_headers, 0, "5")
     assert withdrawn.status_code == 200, withdrawn.text
     assert withdrawn.json()["items"][0]["score"] == 0
     assert withdrawn.json()["items"][0]["myVote"] == 0
@@ -403,11 +599,13 @@ def test_concurrent_retries_and_votes_preserve_queue_invariants(queue_api) -> No
     room = _create_room(client, host_headers)
     room_id = room["id"]
     songs = _song_ids(engine)
+    _join_room(client, room_id, first_headers)
+    _join_room(client, room_id, second_headers)
     first_entry = _suggest(
-        client, room_id, host_headers, songs[0], "1"
+        client, room_id, host_headers, songs[0], "3"
     ).json()["items"][0]
     second_entry = _suggest(
-        client, room_id, host_headers, songs[1], "2"
+        client, room_id, host_headers, songs[1], "4"
     ).json()["items"][1]
 
     repeated_operation = uuid4()
@@ -420,7 +618,7 @@ def test_concurrent_retries_and_votes_preserve_queue_invariants(queue_api) -> No
                 first_entry["id"],
                 first_headers,
                 1,
-                "3",
+                "5",
                 operation_id=repeated_operation,
             )
         return response.status_code, response.json()
@@ -428,7 +626,7 @@ def test_concurrent_retries_and_votes_preserve_queue_invariants(queue_api) -> No
     with ThreadPoolExecutor(max_workers=2) as pool:
         repeated_results = list(pool.map(lambda _index: same_request(), range(2)))
     assert [status for status, _body in repeated_results] == [200, 200]
-    assert {body["revision"] for _status, body in repeated_results} == {"4"}
+    assert {body["revision"] for _status, body in repeated_results} == {"6"}
     with Session(engine) as db:
         assert db.scalar(
             select(QueueVote).where(
@@ -454,8 +652,8 @@ def test_concurrent_retries_and_votes_preserve_queue_invariants(queue_api) -> No
         return response.status_code, response.json()
 
     same_track_requests = [
-        (host_headers, first_entry["id"], "4", 1, uuid4()),
-        (second_headers, first_entry["id"], "4", -1, uuid4()),
+        (host_headers, first_entry["id"], "6", 1, uuid4()),
+        (second_headers, first_entry["id"], "6", -1, uuid4()),
     ]
     with ThreadPoolExecutor(max_workers=2) as pool:
         same_track_results = list(pool.map(distinct_vote, same_track_requests))
@@ -506,7 +704,7 @@ def test_concurrent_retries_and_votes_preserve_queue_invariants(queue_api) -> No
     )
     conflict = results[conflict_index][1]
     assert conflict["error"]["code"] == "REVISION_CONFLICT"
-    assert conflict["error"]["details"]["currentRevision"] == "7"
+    assert conflict["error"]["details"]["currentRevision"] == "9"
     winner = next(body for status, body in results if status == 200)
     current_revision = winner["revision"]
     _headers, conflict_entry_id, _revision, conflict_value, _operation_id = requests[
@@ -543,6 +741,8 @@ def test_suggestion_duplicates_removal_permissions_and_resuggest_after_play(queu
     )
     room = _create_room(client, host_headers)
     room_id = room["id"]
+    _join_room(client, room_id, author_headers)
+    _join_room(client, room_id, other_headers)
     song_id = _song_ids(engine)[0]
     suggestion_operation = uuid4()
     suggested = _suggest(
@@ -550,7 +750,7 @@ def test_suggestion_duplicates_removal_permissions_and_resuggest_after_play(queu
         room_id,
         author_headers,
         song_id,
-        "1",
+        "3",
         operation_id=suggestion_operation,
     )
     assert suggested.status_code == 200
@@ -560,37 +760,37 @@ def test_suggestion_duplicates_removal_permissions_and_resuggest_after_play(queu
         room_id,
         author_headers,
         song_id,
-        "1",
+        "3",
         operation_id=suggestion_operation,
     )
     assert suggestion_retry.status_code == 200
-    assert suggestion_retry.json()["revision"] == "2"
+    assert suggestion_retry.json()["revision"] == "4"
     assert [item["id"] for item in suggestion_retry.json()["items"]] == [
         entry["id"]
     ]
-    duplicate = _suggest(client, room_id, host_headers, song_id, "2")
+    duplicate = _suggest(client, room_id, host_headers, song_id, "4")
     assert duplicate.status_code == 409
     assert duplicate.json()["error"]["code"] == "DUPLICATE_SONG"
-    voted = _vote(client, room_id, entry["id"], other_headers, 1, "2")
+    voted = _vote(client, room_id, entry["id"], other_headers, 1, "4")
     assert voted.status_code == 200
 
     denied = client.request(
         "DELETE",
         f"/api/v1/rooms/{room_id}/queue/{entry['id']}",
         headers=other_headers,
-        json={"expectedRevision": "3", "operationId": str(uuid4())},
+        json={"expectedRevision": "5", "operationId": str(uuid4())},
     )
     assert denied.status_code == 403
     removed = client.request(
         "DELETE",
         f"/api/v1/rooms/{room_id}/queue/{entry['id']}",
         headers=author_headers,
-        json={"expectedRevision": "3", "operationId": str(uuid4())},
+        json={"expectedRevision": "5", "operationId": str(uuid4())},
     )
     assert removed.status_code == 200, removed.text
     assert removed.json()["items"] == []
 
-    resuggested = _suggest(client, room_id, host_headers, song_id, "4")
+    resuggested = _suggest(client, room_id, host_headers, song_id, "6")
     assert resuggested.status_code == 200, resuggested.text
     replacement = resuggested.json()["items"][0]
     assert replacement["id"] != entry["id"]
@@ -616,18 +816,18 @@ def test_suggestion_duplicates_removal_permissions_and_resuggest_after_play(queu
         room_row = db.get(Room, UUID(room_id))
         room_row.revision += 1
         db.commit()
-    again = _suggest(client, room_id, author_headers, song_id, "6")
+    again = _suggest(client, room_id, author_headers, song_id, "8")
     assert again.status_code == 200, again.text
     assert [item["insertionOrder"] for item in again.json()["items"]] == [2]
     another = _suggest(
-        client, room_id, author_headers, _song_ids(engine)[1], "7"
+        client, room_id, author_headers, _song_ids(engine)[1], "9"
     )
     assert another.status_code == 200
     host_removal = client.request(
         "DELETE",
         f"/api/v1/rooms/{room_id}/queue/{another.json()['items'][-1]['id']}",
         headers=host_headers,
-        json={"expectedRevision": "8", "operationId": str(uuid4())},
+        json={"expectedRevision": "10", "operationId": str(uuid4())},
     )
     assert host_removal.status_code == 200, host_removal.text
     assert host_id != author_id
@@ -645,8 +845,18 @@ def test_public_private_invitation_current_track_and_ended_restrictions(queue_ap
         client, delivery, "queue-access-stranger@example.com"
     )
     public = _create_room(client, host_headers)
-    public_entry = _suggest(
+    public_denied = _suggest(
         client, public["id"], stranger_headers, _song_ids(engine)[0], "1"
+    )
+    assert public_denied.status_code == 403
+    assert public_denied.json()["error"]["code"] == "ROOM_JOIN_REQUIRED"
+    public_joined = _join_room(client, public["id"], stranger_headers)
+    public_entry = _suggest(
+        client,
+        public["id"],
+        stranger_headers,
+        _song_ids(engine)[0],
+        public_joined["revision"],
     )
     assert public_entry.status_code == 200
 
@@ -678,8 +888,13 @@ def test_public_private_invitation_current_track_and_ended_restrictions(queue_ap
         f"/api/v1/rooms/{private_id}/queue", headers=invitee_headers
     )
     assert accessible.status_code == 200
+    invitee_room = _join_room(client, private_id, invitee_headers)
     private_entry = _suggest(
-        client, private_id, invitee_headers, _song_ids(engine)[1], "3"
+        client,
+        private_id,
+        invitee_headers,
+        _song_ids(engine)[1],
+        invitee_room["revision"],
     )
     assert private_entry.status_code == 200
 
@@ -717,7 +932,11 @@ def test_public_private_invitation_current_track_and_ended_restrictions(queue_ap
     assert current_removal.json()["error"]["code"] == "CURRENT_TRACK"
 
     next_entry = _suggest(
-        client, private_id, invitee_headers, _song_ids(engine)[2], "4"
+        client,
+        private_id,
+        invitee_headers,
+        _song_ids(engine)[2],
+        current_snapshot.json()["revision"],
     )
     assert next_entry.status_code == 200
     revoked = client.request(
@@ -739,10 +958,17 @@ def test_public_private_invitation_current_track_and_ended_restrictions(queue_ap
     )
     assert after_revoke.status_code == 404
 
+    host_snapshot = client.get(
+        f"/api/v1/rooms/{private_id}", headers=host_headers
+    )
+    assert host_snapshot.status_code == 200
     ended = client.post(
         f"/api/v1/rooms/{private_id}/end",
         headers=host_headers,
-        json={"expectedRevision": "6", "operationId": str(uuid4())},
+        json={
+            "expectedRevision": host_snapshot.json()["revision"],
+            "operationId": str(uuid4()),
+        },
     )
     assert ended.status_code == 200, ended.text
     after_end = client.get(
@@ -794,28 +1020,29 @@ def test_queue_websocket_publishes_committed_invalidation_and_resync(queue_api):
     )
     room = _create_room(client, host_headers)
     room_id = room["id"]
+    joined = _join_room(client, room_id, voter_headers)
     with client.websocket_connect(
-        f"/api/v1/rooms/{room_id}/events?afterRevision=1",
+        f"/api/v1/rooms/{room_id}/events?afterRevision={joined['revision']}",
         headers=voter_headers,
     ) as websocket:
         suggested = _suggest(
-            client, room_id, host_headers, _song_ids(engine)[0], "1"
+            client, room_id, host_headers, _song_ids(engine)[0], joined["revision"]
         )
         assert suggested.status_code == 200
         event = websocket.receive_json()
         assert event["type"] == "room.queue.updated"
-        assert event["revision"] == "2"
+        assert event["revision"] == "3"
         assert event["payload"] == {"change": "queue"}
         assert "myVote" not in event["payload"]
         assert "score" not in event["payload"]
         entry_id = suggested.json()["items"][0]["id"]
         voted = _vote(
-            client, room_id, entry_id, voter_headers, 1, "2"
+            client, room_id, entry_id, voter_headers, 1, "3"
         )
         assert voted.status_code == 200
         vote_event = websocket.receive_json()
         assert vote_event["type"] == "room.queue.updated"
-        assert vote_event["revision"] == "3"
+        assert vote_event["revision"] == "4"
         assert vote_event["payload"] == {"change": "queue"}
         host_snapshot = client.get(
             f"/api/v1/rooms/{room_id}/queue", headers=host_headers
@@ -825,12 +1052,12 @@ def test_queue_websocket_publishes_committed_invalidation_and_resync(queue_api):
         assert voted.json()["items"][0]["myVote"] == 1
 
     with client.websocket_connect(
-        f"/api/v1/rooms/{room_id}/events?afterRevision=1",
+        f"/api/v1/rooms/{room_id}/events?afterRevision={joined['revision']}",
         headers=voter_headers,
     ) as websocket:
         resync = websocket.receive_json()
         assert resync["type"] == "room.resync_required"
-        assert resync["revision"] == "3"
+        assert resync["revision"] == "4"
 
 
 def test_host_playback_commands_empty_queue_and_failure_ack(queue_api):
@@ -854,18 +1081,21 @@ def test_host_playback_commands_empty_queue_and_failure_ack(queue_api):
     assert empty_play.status_code == 409
     assert empty_play.json()["error"]["code"] == "QUEUE_EMPTY"
 
+    joined = _join_room(client, room_id, participant_headers)
     songs = _song_ids(engine)
-    suggested = _suggest(client, room_id, participant_headers, songs[0], "1")
+    suggested = _suggest(
+        client, room_id, participant_headers, songs[0], joined["revision"]
+    )
     assert suggested.status_code == 200
     entry_id = suggested.json()["items"][0]["id"]
-    denied = _playback_command(client, room_id, participant_headers, "play", "2")
+    denied = _playback_command(client, room_id, participant_headers, "play", "3")
     assert denied.status_code == 403
     assert denied.json()["error"]["code"] == "FORBIDDEN"
     stale = _playback_command(client, room_id, host_headers, "play", "1")
     assert stale.status_code == 409
     assert stale.json()["error"]["code"] == "REVISION_CONFLICT"
 
-    started = _playback_command(client, room_id, host_headers, "play", "2")
+    started = _playback_command(client, room_id, host_headers, "play", "3")
     assert started.status_code == 200, started.text
     assert started.json()["status"] == "starting"
     assert started.json()["currentEntryId"] == entry_id

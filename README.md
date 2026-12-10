@@ -4,7 +4,7 @@ Cuevo combines **cue/queue + vote**: people choose what plays next and build pla
 
 A React Native music app with live track voting and collaborative playlist editing.
 
-The mobile app uses FastAPI and PostgreSQL for authentication, profiles, friendships, playlists, catalog search, rooms, voting and in-app notifications. Room hosts can stream the three seeded Audius tracks, and Android can discover rooms advertised over Bluetooth LE. Real-device host playback, realtime client subscriptions and final acceptance are still open. See [frontend integration](doc/FRONTEND_INTEGRATION.md) and the [session handoff](doc/SESSION_HANDOFF.md).
+The mobile app uses FastAPI and PostgreSQL for authentication, profiles, friendships, playlists, catalog search, rooms, voting and in-app notifications. Room hosts can stream the three seeded Audius tracks, and Android can discover rooms advertised over Bluetooth LE. The backend supports a 30-day Plus demo with an account-scoped saved demo payment method; it stores masked summaries and processes no payment. Production email can use an authenticated SMTP relay once provider credentials and deployment settings are configured. Real-device host playback, realtime client subscriptions and final acceptance are still open. See [frontend integration](doc/FRONTEND_INTEGRATION.md), the [subscription contract](backend/docs/subscriptions.md) and the [session handoff](doc/SESSION_HANDOFF.md).
 
 ## Development
 

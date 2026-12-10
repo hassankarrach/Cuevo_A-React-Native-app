@@ -6,6 +6,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     JSON,
     String,
@@ -17,6 +18,40 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+
+
+class DemoPaymentMethod(Base):
+    __tablename__ = "demo_payment_methods"
+    __table_args__ = (
+        CheckConstraint(
+            "length(last_four) = 4", name="ck_demo_payment_methods_last_four"
+        ),
+        Index(
+            "uq_demo_payment_methods_default_per_account",
+            "account_id",
+            unique=True,
+            postgresql_where=text("is_default"),
+        ),
+        Index(
+            "ix_demo_payment_methods_account_created", "account_id", "created_at"
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
+    account_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("accounts.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    last_four: Mapped[str] = mapped_column(String(4), nullable=False)
+    is_default: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
 
 
 class SubscriptionPlan(Base):

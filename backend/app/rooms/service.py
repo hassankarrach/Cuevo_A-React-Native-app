@@ -117,7 +117,9 @@ def can_vote(db: Session, room: Room, account_id: UUID) -> bool:
         return False
     if room.status != "active":
         return False
-    return room.vote_eligibility == "everyone"
+    if room.vote_eligibility != "everyone":
+        return False
+    return room.host_account_id == account_id or is_member(db, room.id, account_id)
 
 
 def room_response(
@@ -210,7 +212,7 @@ def assert_expected_revision(room: Room, expected_revision: str) -> None:
         )
 
 
-def require_queue_vote_eligibility(
+def require_queue_policy_eligibility(
     db: Session,
     room: Room,
     account_id: UUID,
@@ -222,6 +224,20 @@ def require_queue_vote_eligibility(
             403,
             "LICENSE_REQUIRED",
             "An invitees-only room voting license is required.",
+        )
+
+
+def require_queue_vote_eligibility(
+    db: Session,
+    room: Room,
+    account_id: UUID,
+) -> None:
+    require_queue_policy_eligibility(db, room, account_id)
+    if room.host_account_id != account_id and not is_member(db, room.id, account_id):
+        raise APIError(
+            403,
+            "ROOM_JOIN_REQUIRED",
+            "Join this room before suggesting or voting for tracks.",
         )
 
 

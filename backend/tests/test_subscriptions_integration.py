@@ -18,6 +18,7 @@ from app.db.session import get_db_engine
 from app.main import create_app
 from app.playlists.models import Playlist
 from app.subscriptions.service import seed_demo_offers
+from app.subscriptions.models import DemoPaymentMethod
 
 
 @pytest.fixture
@@ -95,6 +96,18 @@ def _login(
     return {"Authorization": f"Bearer {logged_in.json()['accessToken']}"}
 
 
+def _add_demo_method(
+    client: TestClient,
+    headers: dict[str, str],
+    card_number: str = "1234567890123",
+):
+    return client.post(
+        "/api/v1/subscriptions/me/payment-methods",
+        headers=headers,
+        json={"cardNumber": card_number},
+    )
+
+
 def test_offers_and_current_free_subscription_are_explicitly_demo_only(
     subscription_api,
 ) -> None:
@@ -106,7 +119,13 @@ def test_offers_and_current_free_subscription_are_explicitly_demo_only(
     assert offer_body["paymentProcessing"] is False
     assert {offer["planId"] for offer in offer_body["offers"]} == {"free", "plus"}
     assert all(offer["paymentRequired"] is False for offer in offer_body["offers"])
-    assert all("price" not in offer and "currency" not in offer for offer in offer_body["offers"])
+    plus_offer = next(offer for offer in offer_body["offers"] if offer["planId"] == "plus")
+    assert plus_offer["paymentMethodRequired"] is True
+    assert plus_offer["firstMonthFree"] is True
+    assert plus_offer["demoDurationDays"] == 30
+    assert plus_offer["postDemoPriceDisplay"] == "99 DH/month"
+    assert plus_offer["autoRenew"] is False
+    assert all("amount" not in offer and "currency" not in offer for offer in offer_body["offers"])
     assert all(offer["limits"] == {} for offer in offer_body["offers"])
     assert client.get("/api/v1/subscriptions/me").status_code == 401
 
@@ -125,11 +144,175 @@ def test_offers_and_current_free_subscription_are_explicitly_demo_only(
     assert current.json()["entitlements"]["playlist_invited_edit"] is False
 
 
+def test_demo_payment_methods_are_private_masked_selectable_and_deletion_is_nonrenewing(
+    subscription_api,
+) -> None:
+    client, delivery, engine, _app = subscription_api
+    account_id, headers = _create_user(
+        client, delivery, "subscription-payment-owner@example.com"
+    )
+    _other_id, other_headers = _create_user(
+        client, delivery, "subscription-payment-other@example.com"
+    )
+
+    assert client.get("/api/v1/subscriptions/me/payment-methods").status_code == 401
+    blocked = _switch_plan(client, headers, "plus")
+    assert blocked.status_code == 403
+    assert blocked.json()["error"]["code"] == "PAYMENT_METHOD_REQUIRED"
+    assert "demo payment method" in blocked.json()["error"]["message"].lower()
+    assert (
+        client.get("/api/v1/subscriptions/me", headers=headers)
+        .json()["currentOffer"]["planId"]
+        == "free"
+    )
+    assert (
+        _switch_plan(client, other_headers, "plus").json()["error"]["code"]
+        == "PAYMENT_METHOD_REQUIRED"
+    )
+
+    first_number = "1234567890123"
+    first_response = _add_demo_method(client, headers, first_number)
+    assert first_response.status_code == 201, first_response.text
+    first = first_response.json()
+    assert first["brand"] == "demo"
+    assert first["lastFour"] == first_number[-4:]
+    assert first["isDefault"] is True
+    assert first_number not in first_response.text
+    assert all(
+        key not in first for key in ("cardNumber", "cvv", "cardholderName")
+    )
+
+    invalid = client.post(
+        "/api/v1/subscriptions/me/payment-methods",
+        headers=headers,
+        json={
+            "cardNumber": "9999999999999999",
+            "cvv": "789",
+            "cardholderName": "Sensitive Name",
+        },
+    )
+    assert invalid.status_code == 422
+    assert "9999999999999999" not in invalid.text
+    assert "789" not in invalid.text
+    assert "Sensitive Name" not in invalid.text
+
+    second_number = "9876543210987654321"
+    second_response = _add_demo_method(client, headers, second_number)
+    assert second_response.status_code == 201, second_response.text
+    second = second_response.json()
+    assert second["lastFour"] == second_number[-4:]
+    assert second["isDefault"] is False
+    assert second_number not in second_response.text
+
+    isolated = client.get(
+        "/api/v1/subscriptions/me/payment-methods", headers=other_headers
+    )
+    assert isolated.status_code == 200
+    assert isolated.json() == {"items": [], "defaultPaymentMethodId": None}
+    assert client.patch(
+        f"/api/v1/subscriptions/me/payment-methods/{first['id']}/default",
+        headers=other_headers,
+    ).status_code == 404
+    assert client.delete(
+        f"/api/v1/subscriptions/me/payment-methods/{first['id']}",
+        headers=other_headers,
+    ).status_code == 404
+    assert _switch_plan(client, other_headers, "plus").json()["error"]["code"] == (
+        "PAYMENT_METHOD_REQUIRED"
+    )
+
+    selected = client.patch(
+        f"/api/v1/subscriptions/me/payment-methods/{second['id']}/default",
+        headers=headers,
+    )
+    assert selected.status_code == 200, selected.text
+    assert selected.json()["isDefault"] is True
+    methods = client.get(
+        "/api/v1/subscriptions/me/payment-methods", headers=headers
+    )
+    assert methods.status_code == 200
+    assert methods.json()["defaultPaymentMethodId"] == second["id"]
+    assert {item["id"] for item in methods.json()["items"]} == {
+        first["id"],
+        second["id"],
+    }
+    assert first_number not in methods.text
+    assert second_number not in methods.text
+
+    logout = client.post("/api/v1/auth/logout", headers=headers)
+    assert logout.status_code == 204
+    headers = _login(client, "subscription-payment-owner@example.com")
+    persisted = client.get(
+        "/api/v1/subscriptions/me/payment-methods", headers=headers
+    )
+    assert persisted.status_code == 200
+    assert persisted.json() == methods.json()
+
+    operation_id = uuid4()
+    plus = _switch_plan(client, headers, "plus", operation_id)
+    assert plus.status_code == 200, plus.text
+    assert plus.json()["mode"] == "demonstration"
+    assert plus.json()["paidActivation"] is False
+    assert plus.json()["offer"]["paymentRequired"] is False
+    assert plus.json()["expiresAt"] is not None
+    replay = _switch_plan(client, headers, "plus", operation_id)
+    assert replay.status_code == 200
+    assert replay.json() == plus.json()
+
+    deleted_default = client.delete(
+        f"/api/v1/subscriptions/me/payment-methods/{second['id']}",
+        headers=headers,
+    )
+    assert deleted_default.status_code == 204
+    promoted = client.get(
+        "/api/v1/subscriptions/me/payment-methods", headers=headers
+    )
+    assert promoted.status_code == 200
+    assert promoted.json()["defaultPaymentMethodId"] == first["id"]
+    assert promoted.json()["items"][0]["isDefault"] is True
+    current_plus = client.get("/api/v1/subscriptions/me", headers=headers)
+    assert current_plus.status_code == 200
+    assert current_plus.json()["currentOffer"]["planId"] == "plus"
+    assert current_plus.json()["expiresAt"] == plus.json()["expiresAt"]
+
+    deleted_last = client.delete(
+        f"/api/v1/subscriptions/me/payment-methods/{first['id']}",
+        headers=headers,
+    )
+    assert deleted_last.status_code == 204
+    empty = client.get(
+        "/api/v1/subscriptions/me/payment-methods", headers=headers
+    )
+    assert empty.json() == {"items": [], "defaultPaymentMethodId": None}
+    still_plus = client.get("/api/v1/subscriptions/me", headers=headers)
+    assert still_plus.status_code == 200
+    assert still_plus.json()["currentOffer"]["planId"] == "plus"
+
+    expiry = utc_now() - timedelta(seconds=1)
+    with Session(engine) as db:
+        account = db.get(Account, account_id)
+        assert account is not None
+        account.subscription_effective_at = expiry - timedelta(days=30)
+        account.subscription_expires_at = expiry
+        db.commit()
+    expired = client.get("/api/v1/subscriptions/me", headers=headers)
+    assert expired.status_code == 200
+    assert expired.json()["currentOffer"]["planId"] == "free"
+    denied_after_expiry = _switch_plan(client, headers, "plus")
+    assert denied_after_expiry.status_code == 403
+    assert denied_after_expiry.json()["error"]["code"] == "PAYMENT_METHOD_REQUIRED"
+
+    columns = set(DemoPaymentMethod.__table__.columns.keys())
+    assert columns == {"id", "account_id", "last_four", "is_default", "created_at"}
+
+
 def test_switching_is_persistent_idempotent_and_concurrent(subscription_api) -> None:
     client, delivery, _engine, app = subscription_api
     _account_id, headers = _create_user(
         client, delivery, "subscription-persistence@example.com"
     )
+    saved = _add_demo_method(client, headers)
+    assert saved.status_code == 201, saved.text
     operation_id = uuid4()
     body = {"operationId": str(operation_id), "planId": "plus"}
 
@@ -186,6 +369,7 @@ def test_plus_demo_expires_back_to_free(subscription_api) -> None:
     account_id, headers = _create_user(
         client, delivery, "subscription-expiry@example.com"
     )
+    assert _add_demo_method(client, headers).status_code == 201
     changed = _switch_plan(client, headers, "plus")
     assert changed.status_code == 200, changed.text
     expiry = utc_now() - timedelta(seconds=1)
@@ -224,6 +408,7 @@ def test_plus_capability_stays_separate_from_private_access_and_vote_eligibility
     _stranger_id, stranger_headers = _create_user(
         client, delivery, "subscription-stranger@example.com"
     )
+    assert _add_demo_method(client, owner_headers).status_code == 201
     assert _switch_plan(client, owner_headers, "plus").status_code == 200
 
     playlist_created = client.post(

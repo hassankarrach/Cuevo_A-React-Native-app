@@ -9,7 +9,8 @@ The authenticated room queue implements Music Room V.2.1 (p.8) using stable F05 
 - The current entry is returned separately and is never part of upcoming ranking. It cannot be voted on or removed through the suggestion API.
 - A song may have at most one current/upcoming occurrence per room. A duplicate current/upcoming suggestion returns `409 DUPLICATE_SONG`. Once an occurrence has been played, removed or completed, that song may be suggested again with a new queue-entry ID.
 - The suggester may remove their own upcoming suggestion; the room host may remove any upcoming suggestion. Other users receive `403 FORBIDDEN`. Removed/played records and their votes remain stored for the room lifetime, but are not returned by the queue snapshot.
-- Public/everyone rooms permit any authenticated public reader to suggest and vote without joining. Private room access, including queue reads and writes, requires the host or an accepted invitee. Membership and invitation status are rechecked on every mutation.
+- In public/everyone rooms, authenticated visitors may read the room and queue preview, but must join before suggesting a track or voting. `everyone` means every joined participant is eligible; it does not include read-only visitors. The host remains eligible without an extra join. A suggestion or vote write by a public visitor or an accepted private invitee who has not joined returns `403 ROOM_JOIN_REQUIRED`. Leaving removes suggestion/vote eligibility immediately; fresh room reads and reconnect snapshots report `canVote: false` again.
+- Private room reads require the host or an accepted invitee. Queue suggestions and votes additionally require active membership; accepting an invitation alone grants read access, not mutation eligibility. Access, membership and invitation status are rechecked on every mutation. Removing one's own upcoming suggestion retains its existing rule: a readable author may remove it after leaving; the room-policy license check still applies.
 - Ended rooms remain readable to authorized viewers, but all queue mutations fail with `409 ROOM_ENDED`.
 
 ## Eligibility boundary
@@ -84,6 +85,7 @@ Use `value: 0` to withdraw. The route replaces the caller's existing value; it n
 | --- | --- | --- |
 | 403 | `FORBIDDEN` | Caller cannot remove another user's suggestion |
 | 403 | `LICENSE_REQUIRED` | The unimplemented invitee-only room-policy license is required |
+| 403 | `ROOM_JOIN_REQUIRED` | Caller must join before suggesting or voting |
 | 404 | `NOT_FOUND` | Missing or inaccessible room/queue entry |
 | 404 | `SONG_NOT_FOUND` | Song ID is not in the catalog |
 | 409 | `DUPLICATE_SONG` | Same song already has a current/upcoming occurrence |

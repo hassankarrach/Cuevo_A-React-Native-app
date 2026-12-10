@@ -3,6 +3,7 @@ import json
 from datetime import datetime, timedelta
 from uuid import UUID
 
+from pydantic import SecretStr
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -10,9 +11,15 @@ from app.api.errors import APIError
 from app.auth.models import Account
 from app.auth.security import utc_now
 from app.playlists.models import Playlist
-from app.subscriptions.models import PlanChangeOperation, SubscriptionPlan
+from app.subscriptions.models import (
+    DemoPaymentMethod,
+    PlanChangeOperation,
+    SubscriptionPlan,
+)
 from app.subscriptions.schemas import (
     CurrentSubscriptionResponse,
+    DemoPaymentMethodListResponse,
+    DemoPaymentMethodResponse,
     PlanChangeRequest,
     PlanChangeResponse,
     SubscriptionOffer,
@@ -64,7 +71,126 @@ def offer_response(offer: SubscriptionPlan) -> SubscriptionOffer:
         capabilities=offer.capabilities,
         limits=offer.limits,
         demo_duration_days=offer.demo_duration_days,
+        payment_method_required=offer.id == "plus",
+        first_month_free=offer.id == "plus",
+        post_demo_price_display="99 DH/month" if offer.id == "plus" else None,
+        auto_renew=False,
     )
+
+
+def _payment_method_response(
+    method: DemoPaymentMethod,
+) -> DemoPaymentMethodResponse:
+    return DemoPaymentMethodResponse(
+        id=method.id,
+        brand="demo",
+        last_four=method.last_four,
+        is_default=method.is_default,
+        created_at=method.created_at,
+    )
+
+
+def add_demo_payment_method(
+    db: Session,
+    account_id: UUID,
+    card_number: SecretStr,
+) -> DemoPaymentMethodResponse:
+    account = db.scalar(
+        select(Account).where(Account.id == account_id).with_for_update()
+    )
+    if account is None:
+        raise APIError(404, "NOT_FOUND", "The requested account was not found.")
+    is_first = db.scalar(
+        select(DemoPaymentMethod.id)
+        .where(DemoPaymentMethod.account_id == account_id)
+        .limit(1)
+    ) is None
+    number = card_number.get_secret_value()
+    method = DemoPaymentMethod(
+        account_id=account_id,
+        last_four=number[-4:],
+        is_default=is_first,
+    )
+    db.add(method)
+    db.flush()
+    return _payment_method_response(method)
+
+
+def list_demo_payment_methods(
+    db: Session,
+    account_id: UUID,
+) -> DemoPaymentMethodListResponse:
+    methods = list(
+        db.scalars(
+            select(DemoPaymentMethod)
+            .where(DemoPaymentMethod.account_id == account_id)
+            .order_by(
+                DemoPaymentMethod.created_at.desc(), DemoPaymentMethod.id.desc()
+            )
+        ).all()
+    )
+    selected = next((method for method in methods if method.is_default), None)
+    return DemoPaymentMethodListResponse(
+        items=[_payment_method_response(method) for method in methods],
+        default_payment_method_id=selected.id if selected is not None else None,
+    )
+
+
+def make_demo_payment_method_default(
+    db: Session,
+    account_id: UUID,
+    payment_method_id: UUID,
+) -> DemoPaymentMethodResponse:
+    db.scalar(select(Account).where(Account.id == account_id).with_for_update())
+    method = db.scalar(
+        select(DemoPaymentMethod).where(
+            DemoPaymentMethod.id == payment_method_id,
+            DemoPaymentMethod.account_id == account_id,
+        )
+    )
+    if method is None:
+        raise APIError(404, "NOT_FOUND", "The requested payment method was not found.")
+    db.query(DemoPaymentMethod).filter(
+        DemoPaymentMethod.account_id == account_id,
+        DemoPaymentMethod.is_default.is_(True),
+    ).update({DemoPaymentMethod.is_default: False}, synchronize_session="fetch")
+    method.is_default = True
+    db.flush()
+    return _payment_method_response(method)
+
+
+def delete_demo_payment_method(
+    db: Session,
+    account_id: UUID,
+    payment_method_id: UUID,
+) -> None:
+    db.scalar(select(Account).where(Account.id == account_id).with_for_update())
+    method = db.scalar(
+        select(DemoPaymentMethod)
+        .where(
+            DemoPaymentMethod.id == payment_method_id,
+            DemoPaymentMethod.account_id == account_id,
+        )
+        .with_for_update()
+    )
+    if method is None:
+        raise APIError(404, "NOT_FOUND", "The requested payment method was not found.")
+    was_default = method.is_default
+    db.delete(method)
+    db.flush()
+    if was_default:
+        replacement = db.scalar(
+            select(DemoPaymentMethod)
+            .where(DemoPaymentMethod.account_id == account_id)
+            .order_by(
+                DemoPaymentMethod.created_at.desc(), DemoPaymentMethod.id.desc()
+            )
+            .limit(1)
+            .with_for_update()
+        )
+        if replacement is not None:
+            replacement.is_default = True
+            db.flush()
 
 
 def list_offers(db: Session) -> SubscriptionOffersResponse:
@@ -180,6 +306,18 @@ def change_plan(
         )
 
     target_offer = require_offer(db, body.plan_id)
+    if target_offer.id == "plus" and current_offer.id != "plus":
+        saved_method_id = db.scalar(
+            select(DemoPaymentMethod.id)
+            .where(DemoPaymentMethod.account_id == account_id)
+            .limit(1)
+        )
+        if saved_method_id is None:
+            raise APIError(
+                403,
+                "PAYMENT_METHOD_REQUIRED",
+                "Save a demo payment method before activating Plus (Demo).",
+            )
     if target_offer.id == current_offer.id:
         effective_at = account.subscription_effective_at
         expires_at = account.subscription_expires_at
@@ -232,8 +370,9 @@ def seed_demo_offers(db: Session) -> None:
             "id": "plus",
             "name": "Plus (Demo)",
             "description": (
-                "Demonstrates the optional invited-only playlist editing policy; "
-                "this is not a paid activation."
+                "30-day Plus demo; a saved demo payment method is required. "
+                "The first month is free; 99 DH/month afterward is informational. "
+                "No charge or automatic renewal follows."
             ),
             "billing_mode": "demonstration",
             "capabilities": {INVITED_EDIT_CAPABILITY: True},

@@ -124,7 +124,7 @@ There is no playback SDK or mobile integration, and real-device queue playback r
 
 Persistent server-side Free/Plus demonstration switching is available under `/api/v1/subscriptions`.
 
-Plus only enables the optional invited-only playlist editing policy. No mandatory feature is paywalled, and no payment or paid activation is processed. Offers have no price/currency fields.
+Plus only enables the optional invited-only playlist editing policy. The offer publishes display-only text for “First month free · 99 DH/month after”; its 30-day demo expires to Free and does not renew. A saved demo payment method is required before activation, and only masked summaries are stored. No mandatory feature is paywalled, and no payment or paid activation is processed.
 
 See the [subscription contract](docs/subscriptions.md) for lifecycle, idempotency, expiry, replay authorization and exact response shapes.
 
@@ -179,9 +179,12 @@ Provider IDs are metadata references, not internal song IDs or playable media. A
 | `TEST_DATABASE_URL` | Test mode | Isolated PostgreSQL URL required when `ENVIRONMENT=test` |
 | `ENVIRONMENT` | No | `development`, `test`, or `production`; defaults to `development` |
 | `AUTH_SECRET_KEY` | Yes | Private random key (at least 32 characters) for keyed challenge, token and rate-limit digests |
-| `EMAIL_SMTP_HOST` | No | Local SMTP host; defaults to `127.0.0.1` |
-| `EMAIL_SMTP_PORT` | No | Local SMTP port; defaults to `1025` |
-| `EMAIL_FROM_ADDRESS` | No | Local message sender; defaults to `no-reply@cuevo.local` |
+| `EMAIL_SMTP_HOST` | No | SMTP relay hostname; defaults to local Mailpit at `127.0.0.1` |
+| `EMAIL_SMTP_PORT` | No | SMTP relay port; defaults to Mailpit's `1025` |
+| `EMAIL_SMTP_USERNAME` | Production | SMTP authentication username; store as a deployment secret |
+| `EMAIL_SMTP_PASSWORD` | Production | SMTP authentication password/token; store as a deployment secret |
+| `EMAIL_SMTP_TLS_MODE` | Production | `starttls` (usually port 587) or `ssl` (usually port 465); local Mailpit uses `none` |
+| `EMAIL_FROM_ADDRESS` | No | Sender address on a domain verified with the mail provider; defaults locally to `no-reply@cuevo.local` |
 | `GOOGLE_IOS_CLIENT_ID` | No | Public iOS OAuth client ID used to validate Google `azp` when present |
 | `GOOGLE_SERVER_CLIENT_ID` | No | Public server OAuth client ID used as the Google ID-token audience |
 | `HTTP_ALLOWED_ORIGINS` | No | Comma-separated exact HTTP(S) origins allowed by non-credentialed HTTP CORS; empty denies browser origins |
@@ -190,11 +193,11 @@ Provider IDs are metadata references, not internal song IDs or playable media. A
 | `CLIENT_ACTION_RATE_LIMIT_ACCOUNT_MINUTE` | No | Client-action submissions per authenticated account per minute (default 120) |
 | `CLIENT_ACTION_RATE_LIMIT_IP_MINUTE` | No | Client-action submissions per IP per minute (default 1200) |
 
-Example values in `.env.example` contain development-only placeholder credentials. The application fails startup configuration if `DATABASE_URL` is missing or is not a PostgreSQL URL. In test mode, `TEST_DATABASE_URL` is required and must not identify the same database as `DATABASE_URL`. Validation errors and health responses do not include database credentials. The example `AUTH_SECRET_KEY` is a placeholder and must be replaced with a fresh local value. `ENVIRONMENT=production` is intentionally rejected until a production email delivery adapter is approved; the current SMTP adapter is for local Mailpit only.
+Example values in `.env.example` contain development-only placeholder credentials. The application fails startup configuration if `DATABASE_URL` is missing or is not a PostgreSQL URL. In test mode, `TEST_DATABASE_URL` is required and must not identify the same database as `DATABASE_URL`. Validation errors and health responses do not include database credentials. The example `AUTH_SECRET_KEY` is a placeholder and must be replaced with a fresh local value. Production requires a remote SMTP host, authenticated credentials, STARTTLS or implicit TLS, and a sender address on the provider's verified public domain. Configure these values as deployment secrets; never commit SMTP credentials. The selected platform must allow outbound SMTP to the provider's port.
 
 Origin values are exact origins only, with no wildcard, path, query, user info or credentials. Enter comma-separated values such as `http://localhost:3000,https://web.example` after confirming the actual local or evaluation URLs with the frontend/operator; this example is illustrative, not an approved deployment list. Configure HTTP and WebSocket allowlists separately, normally with the same browser origins. An absent WebSocket `Origin` remains allowed for native clients; any supplied origin must match the WebSocket allowlist. CORS is not authentication: all protected routes still require the existing bearer access token and resource authorization.
 
-The backend has no production-ready deployment profile. Production startup fails closed; do not disable that guard or use example credentials. Configure secret values through a deployment secret manager only after the email adapter, TLS/proxy trust, log retention, backup/restore and rate-limit topology are approved. Application logs contain only structured route/status/request and validated client metadata, never request bodies, authorization headers or query values. See [security and operations](docs/security-and-operations.md).
+The backend still has no complete production deployment profile. Production startup validates SMTP delivery settings and fails closed when they are absent, but TLS/proxy trust, log retention, backup/restore and rate-limit topology still require deployment review. Application logs contain only structured route/status/request and validated client metadata, never request bodies, authorization headers or query values. See [security and operations](docs/security-and-operations.md).
 
 ## PostgreSQL without Docker
 
@@ -273,6 +276,8 @@ To apply the migrations to the isolated test database, set `DATABASE_URL` to `cu
 
 `0018_account_realtime` adds durable account-scoped invalidation cursors, transactional PostgreSQL notification triggers, cross-worker room/playlist event fanout, and playlist deletion recovery for connected clients. Apply it with `alembic upgrade head` before starting workers. All workers must use the same PostgreSQL database. See [notification and realtime contracts](docs/notifications.md).
 
+`0019_demo_payment_methods` stores account-scoped demo payment-method summaries using only the last four digits and default-selection state. It contains no full card number, CVV, or cardholder fields. Apply it with `alembic upgrade head` before using the subscription payment-method API. See [subscription contracts](docs/subscriptions.md).
+
 Migrations never seed demo data.
 
 ### Upgrading databases stamped with the original 0014 revision ID
@@ -300,9 +305,9 @@ alembic upgrade head
 alembic current
 ```
 
-The upgrade should apply every migration after 0014 that is not already present and report `0018_account_realtime (head)`. If any precondition, row count, or output differs, stop and restore/inspect the backup rather than stamping or editing the schema speculatively. Databases already stamped with the renamed 0014 revision or a later revision need no stamp repair; run `alembic upgrade head` normally.
+The upgrade should apply every migration after 0014 that is not already present and report `0019_demo_payment_methods (head)`. If any precondition, row count, or output differs, stop and restore/inspect the backup rather than stamping or editing the schema speculatively. Databases already stamped with the renamed 0014 revision or a later revision need no stamp repair; run `alembic upgrade head` normally.
 
-This repair path was validated on an isolated PostgreSQL 16 database through the then-current 0015 head by upgrading to 0014, simulating the old stored revision string, applying the guarded stamp update above, and running `alembic upgrade head`. The stamp repair changes no application rows or schema. The same normal upgrade command now also applies later revisions through `0018_account_realtime`.
+This repair path was validated on an isolated PostgreSQL 16 database through the then-current 0015 head by upgrading to 0014, simulating the old stored revision string, applying the guarded stamp update above, and running `alembic upgrade head`. The stamp repair changes no application rows or schema. The same normal upgrade command now also applies later revisions through `0019_demo_payment_methods`.
 
 ## Tests
 
