@@ -128,7 +128,7 @@ function SearchPage({ changeSearch, query, loaders, service, accountId, versions
         <ul className="profile-result-list">{people.items.map(person => <li key={person.accountId}>
           <Link className="profile-result-row" href={{ pathname: '/profile/[id]', query: { id: person.accountId, q: query } }}>
             <SearchProfilePhoto person={person} />
-            <span className="profile-result-name"><strong>{person.displayName}</strong><small>@{person.username}</small></span>
+            <span className="profile-result-name"><strong>{person.displayName} <AccountBadges verified plusActive={person.isPlus} /></strong><small>@{person.username}</small></span>
             <ArrowRight weight="bold" size={18} aria-hidden="true" />
           </Link>
         </li>)}</ul>
@@ -236,7 +236,7 @@ function Workspace({ account }) {
           </button>
           <div className="account-greeting">
             <button className="account-trigger" aria-label="Open account menu" aria-expanded={sheet === 'account'} onClick={() => setSheet('account')}><img src={profile?.avatarUri || mascot.src} alt="" /></button>
-            <div className="account-copy"><small>Hello,</small><div className="greeting-name"><strong title={account.email}>{shortName}</strong><AccountBadges verified={account.emailVerified} plusActive={plan?.currentOffer?.planId === 'plus'} /></div></div>
+            <div className="account-copy"><small>Hello,</small><div className="greeting-name"><strong title={account.email}>{shortName}</strong><AccountBadges verified plusActive={plan?.currentOffer?.planId === 'plus'} /></div></div>
           </div>
         </div>
       </div>
@@ -286,6 +286,10 @@ function Room({ account, service, id }) {
   }, [search, suggesting, service]);
   const pending = useRef(false);
   const participantIds = snapshot?.room.participants.map(person => person.accountId).join(',') ?? '';
+
+  useEffect(() => {
+    if (snapshot && !snapshot.room.permissions.canVote) setSuggesting(false);
+  }, [snapshot?.room.permissions.canVote]);
 
   useEffect(() => {
     let active = true;
@@ -366,6 +370,7 @@ function Room({ account, service, id }) {
       {active && room.permissions.canLeave && <button className="ghost room-action" disabled={busy} onClick={() => void mutate(() => service.rooms.leave(room))}><DoorOpen weight="fill" size={17} /> Leave</button>}
     </header>
     {(notice || error) && <p role="alert" className="error room-error">{notice || error} <button className="text-button" onClick={() => { setNotice(''); void refresh(); }}>Refresh</button></p>}
+    {active && room.viewerRole === 'visitor' && <p className="muted">Join this room to suggest songs and vote.</p>}
     <div className="room-layout">
       <div className="room-aside">
         <section className="panel people">

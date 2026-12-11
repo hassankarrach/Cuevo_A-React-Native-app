@@ -31,7 +31,7 @@ export default function HomeHeader({
 }: HomeHeaderProps) {
   const colors = useAppColors();
   const styles = makeStyles(colors);
-  const { profile } = useLocalProfile();
+  const { profile, accountStatus } = useLocalProfile();
   const nameParts = (displayName ?? profile.displayName).trim().split(/\s+/).filter(Boolean);
   const shortName = nameParts.length > 1
     ? `${nameParts[0]} ${Array.from(nameParts[nameParts.length - 1])[0].toLocaleUpperCase()}.`
@@ -44,7 +44,7 @@ export default function HomeHeader({
       </Pressable>
       <View style={styles.greeting}>
         <Text style={styles.hello}>Hello,</Text>
-        <View style={styles.nameRow}><Text accessibilityRole="header" numberOfLines={1} style={styles.name}>{shortName}</Text><AccountBadges verified subscriptionActive size={18} /></View>
+        <View style={styles.nameRow}><Text accessibilityRole="header" numberOfLines={1} style={styles.name}>{shortName}</Text><AccountBadges verified subscriptionActive={accountStatus.subscriptionActive} size={18} /></View>
       </View>
       <View style={styles.headerActions}>
       <Pressable onPress={onSearchPress} accessibilityRole="button" accessibilityLabel="Search rooms, playlists, songs and profiles"

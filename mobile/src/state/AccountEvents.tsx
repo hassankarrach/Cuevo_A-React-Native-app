@@ -7,6 +7,7 @@ import { useFriendships } from './FriendshipsContext';
 import { usePlaylists } from './PlaylistsContext';
 import { useServerRooms } from './ServerRoomsContext';
 import { showToast } from '../utils/toast';
+import { notificationSummary } from '../api/notifications';
 
 const NativeSocket = WebSocket as typeof WebSocket & {
   new (url: string, protocols: null, options: { headers: Record<string, string> }): WebSocket;
@@ -55,12 +56,12 @@ export function AccountEvents() {
             const page = await refresh.current.notifications();
             if (page) {
               knownNotificationIds.current = new Set(page.items.map(item => item.id));
-              if (announce && inboxReady.current && __DEV__ && Platform.OS !== 'web') {
+              if (announce && inboxReady.current && Platform.OS !== 'web') {
                 const newest = page.items.find(item => !previous.has(item.id));
                 if (newest?.kind === 'friend_request') {
                   const sender = newest.actor?.displayName || newest.actor?.username;
                   showToast('info', 'Friend request received', sender ? `From ${sender}` : undefined);
-                } else if (newest) showToast('info', 'New notification');
+                } else if (newest) showToast('info', 'New notification', notificationSummary(newest));
               }
               inboxReady.current = true;
             }

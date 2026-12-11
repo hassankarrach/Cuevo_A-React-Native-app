@@ -14,17 +14,17 @@ import { fonts } from '../../theme/fonts';
 
 // Illustration controls — save this file to see changes with Fast Refresh.
 const illustrationLayout = {
-  scale: 1.3,       // 1 = current size; 1.2 = 20% larger
+  scale: 1,
   x: 0,           // positive moves right; negative moves left
-  y: 80,           // positive moves down; negative moves up
+  y: 0,
   rotation: 0,    // degrees, clockwise
-  overlap: 64,    // how far the headline tucks beneath the illustration
+  overlap: 0,
 };
 
 // Headline controls — independent of the illustration and other content.
 const headlineLayout = {
   x: 0,       // positive moves right; negative moves left
-  y: -160,     // negative moves up; positive moves down
+  y: 0,
   scale: 1,   // size multiplier
 };
 
@@ -38,9 +38,9 @@ export default function SubscriptionScreen() {
   const styles = useThemedStyles(baseStyles);
 
   const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
-  const artworkSize = Math.min(width - 44, height * 0.26);
-  const { selectedMethod } = useBilling();
+  const { width } = useWindowDimensions();
+  const artworkSize = width;
+  const { selectedMethod, plusActive } = useBilling();
   return <View style={styles.screen}>
     <StatusBar style="dark" />
     <SubscriptionBackground />
@@ -57,7 +57,7 @@ export default function SubscriptionScreen() {
           </Pressable>
         </View>
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.heroContent}>
-          <Image source={require('../../../assets/illustrations/cuevo-plus-reaching.png')} accessible={false} resizeMode="contain" style={[styles.illustration, {
+          <Image source={require('../../../assets/illustrations/cuevo-plus-turnaround-high-angle.png')} accessible={false} resizeMode="contain" style={[styles.illustration, {
             width: artworkSize,
             height: artworkSize,
             marginBottom: -illustrationLayout.overlap,
@@ -75,7 +75,7 @@ export default function SubscriptionScreen() {
               { scale: headlineLayout.scale },
             ],
           }]}>More music.{'\n'}<Text style={styles.headlineAccent}>More together.</Text></Text>
-          <View style={styles.benefits}>
+          <View style={[styles.benefits, { width: width - 44 }]}>
             {benefits.map(benefit => <View key={benefit.icon} style={styles.benefit}>
               <Ionicons name={benefit.icon} size={18} color={colors.primary} accessible={false} />
               <Text style={styles.benefitLabel}>{benefit.label}</Text>
@@ -90,7 +90,7 @@ export default function SubscriptionScreen() {
       <Text style={[styles.trialNote, { color: '#A35D39' }]}>First month free · 99 DH/month after</Text>
       <Text style={[styles.planBadgeLabel, { color: '#A35D39' }]}>YOUR NEXT UPGRADE</Text>
       <Text style={[styles.planName, { color: '#231B18' }]}>Cuevo Plus</Text>
-      <PrimaryButton label="Continue" onPress={() => selectedMethod ? router.push('/subscribe') : router.push({ pathname: '/payment', params: { from: 'subscription' } })} showArrow />
+      <PrimaryButton label={plusActive ? 'View Cuevo Plus' : 'Continue'} onPress={() => plusActive || selectedMethod ? router.push('/subscribe') : router.push({ pathname: '/payment', params: { from: 'subscription' } })} showArrow />
     </View>
   </View>;
 }
@@ -101,13 +101,13 @@ const baseStyles = StyleSheet.create({
   heroSafe: { flex: 1 },
   closeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', minHeight: 48, paddingHorizontal: 16, paddingTop: 4 },
   close: { position: 'absolute', right: 16, top: 4, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  heroContent: { flexGrow: 1, alignItems: 'center', justifyContent: 'flex-start', paddingHorizontal: 22, paddingTop: 0, paddingBottom: 36 },
+  heroContent: { flexGrow: 1, alignItems: 'center', justifyContent: 'flex-start', paddingHorizontal: 0, paddingTop: 0, paddingBottom: 36 },
   illustration: { zIndex: 3 },
   badge: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 13, paddingVertical: 7, borderRadius: 13, backgroundColor: 'rgba(255,255,255,0.85)', borderWidth: 1, borderColor: '#FFE1CE' },
   badgeLabel: { fontFamily: fonts.semibold, fontSize: 12, color: colors.text },
-  headline: { zIndex: 2, fontFamily: fonts.bold, fontSize: 38, lineHeight: 46, letterSpacing: -1.5, color: colors.text, textAlign: 'center', marginTop: 0 },
+  headline: { zIndex: 2, fontFamily: fonts.bold, fontSize: 38, lineHeight: 46, letterSpacing: -1.5, color: colors.text, textAlign: 'center', marginTop: 0, paddingHorizontal: 22 },
   headlineAccent: { color: colors.primary },
-  benefits: { alignItems: 'stretch', gap: 8, marginTop: 'auto', paddingTop: 18, width: '100%' },
+  benefits: { alignItems: 'stretch', gap: 8, marginTop: 'auto', paddingTop: 18 },
   benefit: { flexDirection: 'row', alignItems: 'center', gap: 9, width: '100%', minHeight: 42, paddingHorizontal: 15, paddingVertical: 9, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.74)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.95)' },
   benefitLabel: { flex: 1, textAlign: 'left', fontFamily: fonts.medium, fontSize: 12, lineHeight: 18, color: colors.text },
   footer: { backgroundColor: '#FFFCF8', paddingTop: 40, marginTop: 40 },

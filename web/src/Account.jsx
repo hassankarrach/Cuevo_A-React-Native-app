@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Bell, Gear, Moon, Question, SignOut, Sun, UserCircle, X } from '@phosphor-icons/react';
 import { notificationSummary } from '../../mobile/src/api/notifications';
 import { session } from './api';
+import { AccountBadges } from './Plus';
 import mascot from '../../mobile/assets/avatars/cuevo-mascot.png';
 
 export function Sheet({ label, close, children, className = '' }) {
@@ -149,7 +150,7 @@ export function Profile({ service, profile, profileState, setupComplete, reload 
     } catch (cause) { setStatus(cause.message || 'Could not save the profile.'); }
     finally { await reload(); setBusy(false); }
   }
-  return <section className="utility-page"><h1>Profile</h1>
+  return <section className="utility-page"><h1>Profile</h1>{profileState === 'ready' && <AccountBadges verified plusActive={profile?.isPlus} />}
     {profileState === 'loading' ? <p role="status">Loading profile…</p> : profileState === 'error' ? <><p>Profile unavailable.</p><button className="ghost" onClick={() => void reload()}>Reload profile</button></> : <form className="utility-card" onSubmit={save} key={profile?.username ?? 'setup'}>
       {profileState === 'missing' && <h2>Set up your profile</h2>}
       <img className="profile-photo" src={profile?.avatarUri || mascot.src} alt="" />

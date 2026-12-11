@@ -10,7 +10,7 @@ function AvatarContainer({ onPress, children, ...props }: Omit<ComponentProps<ty
   return onPress ? <Pressable onPress={onPress} {...props}>{children}</Pressable> : <View style={props.style} accessible accessibilityLabel={props.accessibilityLabel}>{children}</View>;
 }
 
-export default function ProfileHeader({ profile, verified, subscriptionActive, avatarColor, onPickPhoto, picking = false, subtitle, nameAction }: {
+export default function ProfileHeader({ profile, subscriptionActive, avatarColor, onPickPhoto, picking = false, subtitle, nameAction }: {
   profile: LocalProfile; verified?: boolean; subscriptionActive?: boolean; avatarColor?: string; onPickPhoto?: () => void; picking?: boolean; subtitle?: string; nameAction?: ReactNode;
 }) {
   const styles = useThemedStyles(baseStyles);
@@ -32,7 +32,7 @@ export default function ProfileHeader({ profile, verified, subscriptionActive, a
                   <View style={styles.nameRow}>
                     <View style={styles.nameIdentity}>
                     <Text numberOfLines={1} style={styles.previewName}>{profile.displayName.trim() || 'Your name'}</Text>
-                    <AccountBadges verified={verified} subscriptionActive={subscriptionActive} />
+                    <AccountBadges verified subscriptionActive={subscriptionActive} />
                     </View>
                     {nameAction}
                   </View>

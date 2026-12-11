@@ -1,6 +1,8 @@
 # Building and learning React Native
 
-Room event subscriptions now use the room snapshot revision, which is the cursor expected by the room WebSocket. When the socket is unavailable, the room screen compares fresh room revisions so participant joins trigger a reload even when the queue has not changed. Accepting an invitation grants room access; the invitee joins the participant roster only after a separate Join action.
+The Cuevo Plus illustration now uses a square transparent asset at the full viewport width. Keeping the ribbon and hands inside the bitmap's own margins, using `resizeMode="contain"`, and removing the prior scale transform prevents left and right clipping. The headline stays in normal scroll layout below the image.
+
+Room event subscriptions now use the room snapshot revision, which is the cursor expected by the room WebSocket. When the socket is unavailable, the room screen compares fresh room revisions so participant joins trigger a reload even when the queue has not changed. Accepting an invitation now also joins the participant roster in the same backend operation.
 
 The pinned toast design preview has been removed. Real success, error, and info toasts still use the finished card and appear only when an app action shows them.
 
@@ -1716,3 +1718,13 @@ The Home, Rooms and Playlists tabs display bundled Icons8 artwork. The navigatio
 Live invitation pickers use the same debounced, paginated profile search as Home. Matching people are filtered by account ID to exclude the signed-in user and existing members.
 
 Profile search returns avatar references with each page. The search hook resolves the image separately and passes its display URI to the card. ProfilePhoto accepts that URI directly, or loads the protected avatar for account-only summaries. Concurrent reads through the same profile API instance share one pending image request.
+
+# Server-owned demo payment methods
+
+The Plus review screen now reads masked payment method summaries from the account API. React state holds the server's current list for display; it does not create a local card ID or claim a method was saved until the API responds. The cardholder, number, expiry and CVV fields stay in form state until submission; only the card number is sent to the demo API, which stores its last four digits. After the plan change, the profile is refreshed because the Plus badge comes from the server's `isPlus` field.
+
+## Android phone preview and local API
+
+Account event frames signal that the app should reload the inbox; they do not contain notification text. After that read, the app compares notification IDs to show one new-item toast. Those toasts must be enabled in preview APKs as well as development builds. The backend validates the WebSocket `Origin` separately from ordinary API requests, so a working inbox REST call does not prove the phone's live stream is connected.
+
+The Android preview embeds the Mac's LAN API URL from `mobile/eas.json`. A release APK on Android 9 or newer blocks plain HTTP unless its native manifest permits cleartext traffic. `expo-build-properties` sets `usesCleartextTraffic` for the current local preview. A phone browser reaching `/health` confirms the network route, but does not prove the installed app can make HTTP requests. Native configuration changes require a new APK; Metro refresh cannot update the installed manifest. Remove the cleartext allowance when the preview uses an HTTPS API.

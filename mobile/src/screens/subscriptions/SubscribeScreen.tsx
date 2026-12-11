@@ -6,6 +6,8 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import PrimaryButton from '../../components/PrimaryButton';
 import { useBilling } from '../../state/BillingContext';
+import { useLocalProfile } from '../../state/ProfileContext';
+import { showToast } from '../../utils/toast';
 import { colors } from '../../theme/colors';
 import { fonts } from '../../theme/fonts';
 import UtilityPage from '../settings/UtilityPage';
@@ -15,8 +17,21 @@ export default function SubscribeScreen() {
   const styles = useThemedStyles(baseStyles);
   const colors = useAppColors();
 
-  const { selectedMethod } = useBilling();
+  const { selectedMethod, plusActive, loading, expiresAt, activatePlus } = useBilling();
+  const { refreshProfile } = useLocalProfile();
   const [error, setError] = useState('');
+  const [activating, setActivating] = useState(false);
+  async function start() {
+    if (activating || loading) return;
+    setActivating(true); setError('');
+    try {
+      await activatePlus();
+      await refreshProfile().catch(() => undefined);
+      showToast('success', 'Cuevo Plus is active');
+      router.replace('/settings');
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not activate Plus.'); }
+    finally { setActivating(false); }
+  }
   return <UtilityPage title="Review subscription">
     <View style={styles.hero}>
       <View style={styles.sparkle}><Ionicons name="sparkles" size={30} color={colors.primary} accessible={false} /></View>
@@ -27,7 +42,7 @@ export default function SubscribeScreen() {
       <Text style={styles.description}>First month free · 99 DH/month after</Text>
     </View>
     <View style={styles.section}>
-      <Text accessibilityRole="header" style={styles.heading}>Demo payment method</Text>
+      <Text accessibilityRole="header" style={styles.heading}>Payment method</Text>
       <PaymentMethodList />
       <Pressable onPress={() => { setError(''); router.push({ pathname: '/payment', params: { from: 'subscription' } }); }} accessibilityRole="button" style={styles.add}>
         <Ionicons name="add-circle-outline" size={21} color={colors.primary} accessible={false} /><Text style={styles.addLabel}>Add payment method</Text>
@@ -38,11 +53,10 @@ export default function SubscribeScreen() {
       <View style={styles.divider} />
       <View style={styles.summaryRow}><Text style={styles.heading}>Due today</Text><Text style={styles.total}>0 DH</Text></View>
     </View>
-    <Text style={styles.note}>Demo only. No charge will be made. A payment method is required before Plus can be activated.</Text>
     {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-    {selectedMethod ? <PrimaryButton label="Start free month" onPress={() => {
-      setError('Plus activation is not available yet. Your demo method has not been charged.');
-    }} /> : <PrimaryButton label="Add payment method" onPress={() => router.push({ pathname: '/payment', params: { from: 'subscription' } })} />}
+    {plusActive ? <Text style={styles.note}>Cuevo Plus active{expiresAt ? ` until ${new Date(expiresAt).toLocaleDateString()}` : ''}</Text>
+      : selectedMethod ? <PrimaryButton label={activating ? 'Starting…' : 'Start free month'} onPress={() => { void start(); }} />
+        : <PrimaryButton label="Add payment method" onPress={() => router.push({ pathname: '/payment', params: { from: 'subscription' } })} />}
   </UtilityPage>;
 }
 const baseStyles = StyleSheet.create({

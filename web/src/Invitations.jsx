@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/router';
 import { EnvelopeSimple, UserPlus, X } from '@phosphor-icons/react';
 import { Sheet } from './Account';
 
 export function InvitationInbox({ kind, service, version, onChanged }) {
+  const router = useRouter();
   const api = kind === 'room' ? service.rooms : service.playlists;
   const [items, setItems] = useState([]);
   const [names, setNames] = useState({});
@@ -30,6 +32,7 @@ export function InvitationInbox({ kind, service, version, onChanged }) {
       await api.respond(fresh, response);
       await load();
       onChanged();
+      if (kind === 'room' && response === 'accepted') await router.push(`/room/${fresh.roomId}`);
     } catch (cause) { await load(); setError(cause.message || 'Could not respond to the invitation.'); }
     finally { pending.current = false; setBusyId(''); }
   }

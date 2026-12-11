@@ -74,7 +74,7 @@ export default function NotificationsModal({ visible, top, notifications, onClos
             const isFriend = notification.destination?.type === 'profile';
             const actionId = notification.action?.id;
             const actionable = notification.action?.status === 'pending' && !!notification.destination && !!actionId && actionTargets.includes(`${notification.kind}:${notification.destination.type}:${actionId}`);
-            const resolvedStatus = notification.action?.status && notification.action.status !== 'pending' ? notification.action.status : null;
+            const resolvedStatus = notification.kind === 'playlist_updated' ? null : notification.action?.status && notification.action.status !== 'pending' ? notification.action.status : null;
             return <View key={notification.id} style={[styles.notification, !notification.readAt && styles.unread]}>
               <View style={styles.avatarContainer}>
                 {isFriend

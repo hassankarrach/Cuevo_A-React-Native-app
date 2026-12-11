@@ -26,14 +26,14 @@ type Props = {
   activity: RoomActivityEvent[]; activityError?: string; onActivityRetry?: () => void; onActivityMore?: () => void; children?: ReactNode; audio?: ReactNode; notice?: string; onRetry?: () => void;
   onToggle?: () => void; onNext?: () => void; onSeek?: (seconds: number) => void;
   playbackStatus?: RoomPlayback['status']; playbackError?: string;
-  allowVisitorVote?: boolean; canRemoveTrack?: (id: string) => boolean;
+  canRemoveTrack?: (id: string) => boolean;
   queueLoading?: boolean; queueError?: string; onQueueRetry?: () => void;
   onVote?: (id: string, vote: Vote) => void; onRemove?: (id: string) => void;
   onEdit?: () => void; onCode?: () => void; onNearby?: () => void;
   onSuggest?: () => void; onInvite?: () => void; onEnd?: () => void; onLeave?: () => void; onJoin?: () => void;
 };
 /** One original room layout, shared by local and server data sources. */
-export default function RoomPage({ room, playback, role, participantIds, hostId, people, activity, activityError, onActivityRetry, onActivityMore, children, audio, notice, onRetry, onToggle, onNext, onSeek, onVote, onRemove, onSuggest, onInvite, onEnd, onLeave, onJoin, onEdit, onCode, onNearby, allowVisitorVote, canRemoveTrack, queueLoading, queueError, onQueueRetry, playbackStatus, playbackError }: Props) {
+export default function RoomPage({ room, playback, role, participantIds, hostId, people, activity, activityError, onActivityRetry, onActivityMore, children, audio, notice, onRetry, onToggle, onNext, onSeek, onVote, onRemove, onSuggest, onInvite, onEnd, onLeave, onJoin, onEdit, onCode, onNearby, canRemoveTrack, queueLoading, queueError, onQueueRetry, playbackStatus, playbackError }: Props) {
   const styles = useThemedStyles(baseStyles);
   const colors = useAppColors();
   const blurTarget = useRef<ComponentRef<typeof View> | null>(null);
@@ -67,11 +67,12 @@ export default function RoomPage({ room, playback, role, participantIds, hostId,
         <View style={styles.participantsRow}><RoomParticipants participantIds={participantIds} hostId={hostId} people={people} /></View>
       </View>
       {role !== 'host' && <Text style={styles.playbackNote}>Playback on {host}’s device</Text>}
+      {!ended && role === 'visitor' && <Text style={styles.playbackNote}>Join this room to suggest songs and vote.</Text>}
       <RoomTabs selected={selectedTab} onSelect={setSelectedTab} />
       <View style={showActivity ? styles.hidden : undefined}>
         {queueLoading ? <Text style={styles.playbackNote}>Loading queue…</Text>
           : queueError ? <View style={styles.participants}><Text accessibilityRole="alert" style={styles.hostTitle}>{queueError}</Text><Pressable accessibilityRole="button" onPress={onQueueRetry} style={styles.invite}><Text style={styles.inviteLabel}>Try again</Text></Pressable></View>
-          : <RoomQueue tracks={tracks} currentId={currentId} ended={ended} canVote={!ended && (role !== 'visitor' || allowVisitorVote === true) && !!onVote} onVote={onVote ?? noop} onRemove={onRemove} canRemoveTrack={canRemoveTrack} onSuggest={onSuggest} isPlaying={isPlaying} />}
+          : <RoomQueue tracks={tracks} currentId={currentId} ended={ended} canVote={!ended && role !== 'visitor' && !!onVote} onVote={onVote ?? noop} onRemove={onRemove} canRemoveTrack={canRemoveTrack} onSuggest={onSuggest} isPlaying={isPlaying} />}
       </View>
       {showActivity && <RoomActivity events={activity} error={activityError} onRetry={onActivityRetry} onMore={onActivityMore} />}
       </>}

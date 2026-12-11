@@ -65,6 +65,10 @@ export default function MainHeader() {
       } else throw new Error('Open this notification to review it.');
       showToast('success', response === 'accepted' ? 'Request accepted' : 'Request declined');
       await notifications.markRead(notification.id);
+      if (response === 'accepted' && notification.kind === 'room_invitation' && notification.destination?.type === 'room') {
+        setNotificationsOpen(false);
+        router.push({ pathname: '/room/[id]', params: { id: notification.destination.id } });
+      }
     } catch (cause) { report(cause); }
     finally { pending.current = false; setResponding(false); }
   }

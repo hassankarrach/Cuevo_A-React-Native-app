@@ -3,7 +3,6 @@ import { useAppColors } from '../../theme/useAppColors';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useBilling } from '../../state/BillingContext';
-import { isPaymentMethodExpired } from '../../state/paymentMethods';
 import { colors } from '../../theme/colors';
 import { fonts } from '../../theme/fonts';
 
@@ -11,22 +10,23 @@ export default function PaymentMethodList({ removable = false }: { removable?: b
   const styles = useThemedStyles(baseStyles);
   const colors = useAppColors();
 
-  const { methods, selectedId, selectMethod, removeMethod } = useBilling();
+  const { methods, selectedMethod, loading, error, selectMethod, removeMethod } = useBilling();
   return <View style={styles.list}>
-    {methods.length === 0 && <Text style={styles.note}>No payment methods added yet.</Text>}
+    {loading && <Text style={styles.note}>Loading payment methods…</Text>}
+    {!!error && <Text accessibilityRole="alert" style={styles.note}>{error}</Text>}
+    {!loading && methods.length === 0 && <Text style={styles.note}>No payment methods added yet.</Text>}
     {methods.map(method => {
-      const expired = isPaymentMethodExpired(method);
-      const selected = method.id === selectedId;
+      const selected = method.id === selectedMethod?.id;
       return <View key={method.id} style={[styles.card, selected && styles.selected]}>
-        <Pressable disabled={expired} accessibilityRole="radio" accessibilityState={{ checked: selected, disabled: expired }} accessibilityLabel={`${method.brand} ending in ${method.lastFour}, expires ${method.expiryMonth}/${method.expiryYear}${expired ? ', expired' : ''}`} onPress={() => selectMethod(method.id)} style={styles.method}>
+        <Pressable accessibilityRole="radio" accessibilityState={{ checked: selected }} accessibilityLabel={`Card ending in ${method.lastFour}`} onPress={() => { void selectMethod(method.id).catch(() => undefined); }} style={styles.method}>
           <View style={styles.icon}><Ionicons name="card" size={23} color={colors.primary} accessible={false} /></View>
           <View style={styles.copy}>
-            <Text style={styles.title}>{method.brand} · •••• {method.lastFour}</Text>
-            <Text style={styles.note}>{expired ? 'Expired' : 'Expires'} {String(method.expiryMonth).padStart(2, '0')}/{String(method.expiryYear).slice(-2)}{selected ? ' · Selected' : ''}</Text>
+            <Text style={styles.title}>•••• {method.lastFour}</Text>
+            <Text style={styles.note}>{selected ? 'Selected' : 'Tap to select'}</Text>
           </View>
           {selected && <Ionicons name="checkmark-circle" size={21} color={colors.primary} accessible={false} />}
         </Pressable>
-        {removable && <Pressable style={styles.remove} accessibilityRole="button" accessibilityLabel={`Remove ${method.brand} ending in ${method.lastFour}`} onPress={() => Alert.alert('Remove payment method?', `${method.brand} ending in ${method.lastFour}`, [{ text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => removeMethod(method.id) }])}><Ionicons name="trash-outline" size={18} color={colors.textSecondary} accessible={false} /></Pressable>}
+        {removable && <Pressable style={styles.remove} accessibilityRole="button" accessibilityLabel={`Remove card ending in ${method.lastFour}`} onPress={() => Alert.alert('Remove payment method?', `Ending in ${method.lastFour}`, [{ text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => { void removeMethod(method.id).catch(() => undefined); } }])}><Ionicons name="trash" size={18} color={colors.textSecondary} accessible={false} /></Pressable>}
       </View>;
     })}
   </View>;

@@ -1,8 +1,28 @@
 # Frontend endpoint integration
 
+## Android notification test follow-up — 2026-12-10
+
+Mobile now shows new account-notification toasts in preview builds, with a summary from the authorized inbox. Playlist invitation responses say whether the actor accepted or declined, and the response card no longer repeats a bare status label. Typecheck, lint, and the notification contract tests pass. The phone's preview API URL is `http://10.32.97.148:8000`, while the backend WebSocket origin allowlist lacks that origin. The phone can load notifications through REST but may miss live account invalidations until a later refresh. Backend configuration and a two-device live retest remain with the teammate; no backend files were changed.
+
 ## Offline playlist client — 2026-12-09
 
 Mobile now caches authorized server playlist snapshots and previously loaded catalog songs in account-scoped SQLite rows. It queues add/remove edits for known songs while offline, shows their pending overlay and status, and restores them after restart. Reconnect reads the current authorized playlist; a changed revision or lost edit permission stops replay for review. Replay uses the original operation ID and exact expected revision for a sent request, so an uncertain response can be retried without a duplicate write. The UI allows deliberate application to the latest snapshot after reviewing the pending song list. Logging out clears that account's cache and outbox. Browser preview continues with online playlists and has no offline outbox. Offline reordering and other mutations remain unsupported under the backend's offline contract. Device restart, actual reconnect, concurrent-edit and lost-response acceptance are still required; typecheck, lint, 99 client tests, and iOS/web exports pass.
+
+## Cuevo Plus artwork — 2026-12-10
+
+The mobile and web Plus pages now use the high-angle reaching illustration. The mobile image spans the viewport width at its natural square ratio and uses `contain` without overscaling; the transparent asset includes the entire orange ribbon with side margins. The headline is placed below the artwork. The iPhone 17 simulator preview shows both ribbon ends within the screen and no left/right clipping.
+
+## Temporary Verified badge display — 2026-12-10
+
+The user requested the Verified badge on every profile for the current preview. Mobile profile headers, Home greeting, profile search rows and invitation candidates, plus web account/profile/search views, display it regardless of the backend `isVerified` value. This is presentation only; account status and authorization remain unchanged. Replace the temporary override with `isVerified` when the team defines a user verification path.
+
+## Plus demo client update — 2026-12-10
+
+Mobile Home now renders Verified and Plus badges from the authenticated profile response, and web uses `isVerified` instead of email verification for the Verified badge. Web shows the Plus account pill only for an active server plan. Mobile saves, lists, selects and deletes demo payment methods through the subscription API and sends a server-authorized Plus change from the review screen. The existing cardholder, number, expiry and CVV form remains for demo entry and validation; the backend accepts only the number and returns a last-four summary, so cardholder, expiry and CVV remain in form memory until saving and are then cleared. After activation, the client refreshes the profile so the Plus badge follows `isPlus`. The offer remains a nonrenewing 30-day demo with no charge. Web checkout remains unavailable. Live account-level activation and restart checks remain open.
+
+## Room membership client update — 2026-12-10
+
+The mobile and web room screens now use the backend's membership-gated `canVote` permission for suggestion and voting. Public visitors can preview a room and see that joining enables those actions. Accepting a room invitation opens the joined room in both collection inboxes; mobile notification acceptance also opens it. The mobile room queue no longer allows a visitor-vote override, and an open song picker closes when the server removes vote permission. Mobile typecheck, lint and all 99 client tests pass; the web production build passes. A two-account live check of invitation acceptance, join/leave and vote denial remains open.
 
 ## Web room and playlist invitations — 2026-12-08
 

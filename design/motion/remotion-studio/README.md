@@ -13,3 +13,7 @@ The current opening is three seconds at 60 fps, 1920 × 1080. Both existing comp
 All animation uses Remotion frame time, following the official [animation](https://www.remotion.dev/docs/animating-properties), [interpolation](https://www.remotion.dev/docs/interpolate), and [ThreeCanvas](https://www.remotion.dev/docs/three-canvas) documentation. Check with `npm run typecheck`, then review playback and scrubbing in Brave.
 
 Preview only: do not render or export video until Hassan explicitly approves.
+
+## Home reveal draft
+
+`Cuevo-Home-Demo` is a 4.5-second follow-on scene. It uses screenshots captured from the signed-in iOS simulator (`public/home-demo/cuevo-home-capture.png` and `cuevo-room-capture.png`). The actual home screen turns in space; its own Plus banner, room tile and navigation strip lift out as layers. The room tile drives a spinning record transition into the actual Cuevo Demo Public Room screen. `Cuevo-Opening-Home` plays the existing three-second phone opening followed by this scene. Captures preserve the simulator's account and room content at capture time. Both compositions remain previews until approved.

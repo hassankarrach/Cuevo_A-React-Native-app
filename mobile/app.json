@@ -19,7 +19,12 @@
       "expo-font",
       "expo-router",
       "expo-video",
-      ["react-native-ble-manager", { "neverForLocation": true }],
+      [
+        "react-native-ble-manager",
+        {
+          "neverForLocation": true
+        }
+      ],
       "expo-sqlite",
       "expo-notifications",
       "expo-secure-store",
@@ -34,6 +39,14 @@
         {
           "enforceContrast": false,
           "style": "dark"
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
         }
       ]
     ],

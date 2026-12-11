@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, CheckCircle, MapPin, UserMinus, UserPlus, Users, XCircle } from '@phosphor-icons/react';
+import { AccountBadges } from './Plus';
 
 const statuses = { friends: 'Friends', incoming_pending: 'Friend request received', outgoing_pending: 'Request sent' };
 
@@ -77,7 +78,7 @@ export default function PublicProfile({ id, service, query, friendshipVersion = 
       <div className="person-cover" aria-hidden="true" />
       <div className="person-identity">
         <div className="person-photo">{profile.avatarUri ? <img src={profile.avatarUri} alt="" /> : profile.displayName.charAt(0)}</div>
-        <div className="person-name"><div><h1>{profile.displayName}</h1>
+        <div className="person-name"><div><h1>{profile.displayName}</h1><AccountBadges verified plusActive={profile.isPlus} />
           <span className="person-actions">
             {status === 'none' && <button className="person-friend" aria-label="Send friend request" title="Send friend request" disabled={!canAct} onClick={() => void change('send')}><UserPlus size={21} weight="fill" /></button>}
             {status === 'outgoing_pending' && <button className="person-friend" data-pending="true" aria-label="Cancel friend request" title="Cancel friend request" disabled={!canAct} onClick={() => void change('cancel')}><UserMinus size={21} weight="fill" /></button>}

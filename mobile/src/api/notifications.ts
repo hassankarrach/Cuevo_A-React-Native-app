@@ -42,6 +42,8 @@ export class NotificationsApi {
 }
 export function notificationSummary(notification: AppNotification) {
   const actor = notification.actor?.displayName || notification.actor?.username || 'Someone';
+  if (notification.kind === 'playlist_updated' && notification.details?.invitationStatus === 'accepted') return `${actor} accepted your playlist invitation`;
+  if (notification.kind === 'playlist_updated' && notification.details?.invitationStatus === 'declined') return `${actor} declined your playlist invitation`;
   if (notification.kind === 'friend_request' && notification.action?.status === 'declined') return `${actor}'s friend request was declined`;
   if (notification.kind === 'friend_request' && notification.action?.status === 'accepted') return `You connected with ${actor}`;
   if (notification.kind === 'friend_request' && notification.action?.status === 'canceled') return `${actor} canceled their friend request`;

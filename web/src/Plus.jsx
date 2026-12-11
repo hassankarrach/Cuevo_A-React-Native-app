@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, Broadcast, Playlist, Users } from '@phosphor-icons/react';
-import plusArtwork from '../../mobile/assets/illustrations/cuevo-plus-reaching.png';
+import plusArtwork from '../../mobile/assets/illustrations/cuevo-plus-turnaround-high-angle.png';
 import plusBadge from '../../mobile/assets/badges/cuevo-plus.png';
 import heroArt from '../../mobile/assets/illustrations/cuevo-plus-duo.png';
 
@@ -8,13 +8,13 @@ const verifiedSeal = 'M50 2 C55.10 2 59.65 10.70 65.31 13.04 C70.96 15.39 80.33 
 
 export function AccountBadges({ verified, plusActive }) {
   return <span className="account-badges">
-    {verified && <svg className="verified-badge" width="18" height="18" viewBox="0 0 100 100" role="img" aria-label="Verified email">
+    {verified && <svg className="verified-badge" width="18" height="18" viewBox="0 0 100 100" role="img" aria-label="Verified profile">
       <path d={verifiedSeal} fill="currentColor" />
       <path d="M29 50 L44 65 L72 36" fill="none" stroke="#fff" strokeWidth="11" strokeLinecap="round" strokeLinejoin="round" />
     </svg>}
-    <Link className="plus-badge" href="/subscription" aria-label={plusActive ? 'Cuevo Plus subscriber' : 'Explore Cuevo Plus'} title={plusActive ? 'Cuevo Plus subscriber' : 'Explore Cuevo Plus'}>
+    {plusActive && <Link className="plus-badge" href="/subscription" aria-label="Cuevo Plus subscriber" title="Cuevo Plus subscriber">
       <img src={plusBadge.src} alt="" /><span>PLUS</span>
-    </Link>
+    </Link>}
   </span>;
 }
 

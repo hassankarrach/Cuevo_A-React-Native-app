@@ -55,12 +55,12 @@ export default function RoomsScreen() {
   async function respond(invitation: RoomInvitation, response: 'accepted' | 'declined') {
     if (responding.current) return;
     responding.current = true;
-    try { await respondInvitation(invitation, response); setInvitationError(''); showToast('success', response === 'accepted' ? 'Invitation accepted' : 'Invitation declined'); }
+    try { await respondInvitation(invitation, response); setInvitationError(''); showToast('success', response === 'accepted' ? 'Joined room' : 'Invitation declined'); if (response === 'accepted') router.push({ pathname: '/room/[id]', params: { id: invitation.roomId } }); }
     catch (cause) { setInvitationError(cause instanceof Error ? cause.message : 'Could not answer invitation.'); }
     finally { responding.current = false; }
   }
   function review(invitation: RoomInvitation) {
-    showAlert('Room invitation', 'Accept this invitation to access the room. Joining is a separate step.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Decline', onPress: () => { void respond(invitation, 'declined'); } }, { text: 'Accept', onPress: () => { void respond(invitation, 'accepted'); } }]);
+    showAlert('Room invitation', 'Accept this invitation to join the room.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Decline', onPress: () => { void respond(invitation, 'declined'); } }, { text: 'Accept', onPress: () => { void respond(invitation, 'accepted'); } }]);
   }
   const [sort, setSort] = useState<RoomSort>('default');
   const [sortOpen, setSortOpen] = useState(false);

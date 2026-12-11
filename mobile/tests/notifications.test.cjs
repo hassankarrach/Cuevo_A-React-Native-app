@@ -30,3 +30,10 @@ test('declined request keeps its own status when another request is pending', ()
   assert.match(notificationSummary(oldRequest), /declined/);
   assert.notEqual(oldRequest.action.id, newRequest.action.id);
 });
+
+test('playlist invitation response names the outcome', () => {
+  for (const status of ['accepted', 'declined']) {
+    const response = parseNotification({ ...base, kind: 'playlist_updated', destination: { type: 'playlist', id: id(6) }, action: { type: 'playlist_invitation', id: id(7), status }, details: { invitationId: id(7), invitationStatus: status } });
+    assert.equal(notificationSummary(response), `Alex ${status} your playlist invitation`);
+  }
+});

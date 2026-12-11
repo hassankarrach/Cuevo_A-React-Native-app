@@ -17,9 +17,9 @@ export type SearchResultItem = { id: string; name: string; detail: string; type:
 const resultIcons = { room: 'radio', playlist: 'albums', song: 'musical-note', profile: 'person' } as const;
 export default function SearchResultRow({ item, artwork, onPress }: { item: SearchResultItem; artwork: ReactNode; onPress: () => void }) {
   const styles = useThemedStyles(baseStyles);
-  return <Pressable accessibilityRole="button" accessibilityLabel={`${item.name}, ${item.type}${item.type === 'profile' ? `${item.status?.verified ? ', verified' : ''}${item.status?.subscriptionActive ? ', Cuevo Plus subscriber' : ''}` : ''}`} style={styles.result} onPress={onPress}>
+  return <Pressable accessibilityRole="button" accessibilityLabel={`${item.name}, ${item.type}${item.type === 'profile' ? `, verified${item.status?.subscriptionActive ? ', Cuevo Plus subscriber' : ''}` : ''}`} style={styles.result} onPress={onPress}>
     <View style={styles.artworkContainer}>{artwork}<View style={styles.typeBadge}><Ionicons name={resultIcons[item.type]} size={12} color="#777777" accessible={false} /></View></View>
-    <View style={styles.resultText}><View style={styles.nameRow}><Text numberOfLines={1} style={styles.name}>{item.name}</Text>{item.type === 'profile' && <AccountBadges {...item.status} size={16} />}</View><Text style={styles.kind}>{item.detail}</Text></View>
+    <View style={styles.resultText}><View style={styles.nameRow}><Text numberOfLines={1} style={styles.name}>{item.name}</Text>{item.type === 'profile' && <AccountBadges verified subscriptionActive={item.status?.subscriptionActive} size={16} />}</View><Text style={styles.kind}>{item.detail}</Text></View>
   </Pressable>;
 }
 const baseStyles = StyleSheet.create({

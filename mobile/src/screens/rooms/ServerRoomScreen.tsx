@@ -286,7 +286,6 @@ export default function ServerRoomScreen({ id }: { id: string }) {
     onSeek={canControl && currentEntry && (snapshot.status === 'playing' || snapshot.status === 'paused')
       ? seconds => runPlayback(snapshot, { type: 'seek', positionMs: Math.round(Math.max(0, Math.min(seconds * 1000, currentEntry.durationMs))) })
       : undefined}
-    allowVisitorVote
     onSuggest={canChangeQueue ? () => setSuggestOpen(true) : undefined}
     onVote={canChangeQueue ? (entryId, value) => { void mutateQueue({ type: 'vote', entryId, value }).catch(reportQueueError); } : undefined}
     canRemoveTrack={entryId => !!queue?.items.some(entry => entry.id === entryId &&
@@ -304,7 +303,7 @@ export default function ServerRoomScreen({ id }: { id: string }) {
     onCode={available && room.permissions.canManage ? () => setCodeOpen(true) : undefined}
   >
     {Platform.OS !== 'web' && audio}
-    {suggestOpen && room?.status === 'active' && <SongPickerModal visible title="Suggest a song"
+    {suggestOpen && canChangeQueue && <SongPickerModal visible title="Suggest a song"
       onClose={() => setSuggestOpen(false)} songIds={entries.map(entry => entry.songId)} searchSongs={searchSongs}
       onAdd={async songId => { await mutateQueue({ type: 'suggest', songId }); setSuggestOpen(false); }} />}
     {room && editingRoom && <EditRoomModal room={editingRoom} onClose={() => setEditingRoom(null)} onSave={async details => { try { await update(id, details, editingRoom.revision); } catch (cause) { await reload().catch(() => undefined); throw cause; } setEditingRoom(null); await reload(); }} />}

@@ -1,0 +1,7 @@
+Tool: built-in image_gen, transparent edit
+Source: cuevo-plus-reaching.png
+Pose reference: user-supplied high-angle character image, 2026-12-10
+
+Preserve the Cuevo character identity, clothing, orange headphones, green bucket hat, purple pants, 3D style, and broad continuous orange ribbon. Change to a dramatic top-down camera with both foreshortened hands framing the lens and body/feet receding beneath. Use the supplied pose for perspective only, not its character design. Keep the complete ribbon, hands, hat, and shoes inside a square transparent canvas with visible margins on all sides; no text or background.
+
+Refinement: widen the composition so neither ribbon end nor any body part touches the image bounds.

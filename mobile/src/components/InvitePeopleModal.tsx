@@ -51,7 +51,7 @@ export default function InvitePeopleModal({ visible, onClose, memberIds, title, 
             const invited = resourceId ? !!sentInvitations[resourceId]?.[person.id] : invitedIds.includes(person.id);
             return <View key={person.id} style={styles.person}>
               <View style={[styles.avatar, { backgroundColor: person.avatarColor }]}><ProfilePhoto uri={person.avatarUri}><Text style={styles.initial}>{person.displayName.charAt(0)}</Text></ProfilePhoto></View>
-              <View style={styles.nameRow}><Text numberOfLines={1} style={styles.name}>{person.displayName}</Text><AccountBadges verified={person.verified} subscriptionActive={person.subscriptionActive} size={16} /></View>
+              <View style={styles.nameRow}><Text numberOfLines={1} style={styles.name}>{person.displayName}</Text><AccountBadges verified subscriptionActive={person.subscriptionActive} size={16} /></View>
               <Pressable disabled={busy} onPress={() => {
                   if (resourceId) { void toggle(person.id, person.displayName); return; }
                   setInvitedIds(current => invited ? current.filter(id => id !== person.id) : [...current, person.id]);
