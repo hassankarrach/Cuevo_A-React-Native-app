@@ -8,13 +8,13 @@ The mobile app uses FastAPI and PostgreSQL for authentication, profiles, friends
 
 ## Development
 
-For a correction session, set up `backend/.env`, `backend/.venv`, and `mobile/node_modules` using the guides below, then run from the repository root:
+For a correction session, set up `backend/.env` using the [backend guide](backend/README.md), then run from the repository root with Python 3.12, Docker, and npm installed:
 
 ```bash
 make run
 ```
 
-This starts PostgreSQL and Mailpit, applies database migrations, starts the API, and prints the Expo QR code. Keep the terminal open and scan the code with a phone on the same Wi-Fi network. If the detected network address is wrong, use `make run API_HOST=192.168.x.x`. Press Ctrl+C to stop the API and Expo; Docker services remain available for the next run.
+The first run installs Python dependencies in the root `.venv` and mobile dependencies if needed. It then starts PostgreSQL and Mailpit, applies database migrations, starts the API, and prints the Expo QR code. Keep the terminal open and scan the code with a phone on the same Wi-Fi network. If the detected network address is wrong, use `make run API_HOST=192.168.x.x`. Press Ctrl+C to stop the API and Expo; Docker services remain available for the next run. For a phone outside the same network, follow the [tunnel setup](doc/PHYSICAL_PHONE_SCHOOL_SETUP.md).
 
 Primary environment: MacBook Air M1 with Xcode and an iOS Simulator.
 
