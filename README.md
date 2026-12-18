@@ -8,6 +8,14 @@ The mobile app uses FastAPI and PostgreSQL for authentication, profiles, friends
 
 ## Development
 
+For a correction session, set up `backend/.env`, `backend/.venv`, and `mobile/node_modules` using the guides below, then run from the repository root:
+
+```bash
+make run
+```
+
+This starts PostgreSQL and Mailpit, applies database migrations, starts the API, and prints the Expo QR code. Keep the terminal open and scan the code with a phone on the same Wi-Fi network. If the detected network address is wrong, use `make run API_HOST=192.168.x.x`. Press Ctrl+C to stop the API and Expo; Docker services remain available for the next run.
+
 Primary environment: MacBook Air M1 with Xcode and an iOS Simulator.
 
 After installing nvm, Xcode, and an iOS Simulator runtime:
