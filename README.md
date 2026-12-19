@@ -14,7 +14,7 @@ For a correction session, set up `backend/.env` using the [backend guide](backen
 make run
 ```
 
-The first run installs Python dependencies in the root `.venv` and mobile dependencies if needed. It then starts PostgreSQL and Mailpit, applies database migrations, starts the API, and prints the Expo QR code. Keep the terminal open and scan the code with a phone on the same Wi-Fi network. If the detected network address is wrong, use `make run API_HOST=192.168.x.x`. Press Ctrl+C to stop the API and Expo; Docker services remain available for the next run. For a phone outside the same network, follow the [tunnel setup](doc/PHYSICAL_PHONE_SCHOOL_SETUP.md).
+The first run installs Python dependencies in `backend/.venv` and mobile dependencies if needed. It then starts PostgreSQL and Mailpit, applies database migrations, starts the API, and prints the Expo QR code. `make` automatically downloads the official `cloudflared` client into the ignored `.tools/` directory when it is missing (Linux/macOS; requires `curl`, no sudo). By default, `make` starts a temporary public API tunnel and Expo with `--tunnel`, so your phone can scan the QR code from another network. Keep the terminal open. For local Wi-Fi instead, use `make MODE=lan`; if the detected address is wrong, use `make MODE=lan API_HOST=192.168.x.x`. Press Ctrl+C to stop the API and Expo; Docker services remain available for the next run. For a phone outside the same network, follow the [tunnel setup](doc/PHYSICAL_PHONE_SCHOOL_SETUP.md).
 
 Primary environment: MacBook Air M1 with Xcode and an iOS Simulator.
 
