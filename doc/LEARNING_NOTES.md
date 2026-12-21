@@ -1,5 +1,11 @@
 # Building and learning React Native
 
+Room vote buttons now move through neutral: with a vote selected, either arrow withdraws it before another tap casts a new direction. Pending email verification is saved in SecureStore using only the email, challenge ID, and timing metadata, scoped to the API URL. Welcome restores it after restart; successful verification/login clears it. Login handles the existing `EMAIL_NOT_VERIFIED` response with a Continue verification action that requests a new challenge through the existing resend API. Passwords and codes stay in form memory.
+
+Expo now explicitly supports only Android and iOS through `expo.platforms`; the separate Next.js project owns browser rendering. Root `make` starts Next.js on port 8082 as well as the mobile server. Shared `.web.ts` adapters remain because Next.js consumes them.
+
+Submission asset cleanup (2026-12-21): React Native assets can be referenced by static `require`, app configuration, or web imports/CSS. Check all consumers before deleting a file; web also loads cover JPGs through a recursive context. This cleanup removes unused files across the root, mobile and design folders without changing screen code or layout. Source-only artwork and retired exports are also removed; executable design inputs and licenses remain. The inventory is in `doc/ASSET_CLEANUP.md`.
+
 The Cuevo Plus illustration now uses a square transparent asset at the full viewport width. Keeping the ribbon and hands inside the bitmap's own margins, using `resizeMode="contain"`, and removing the prior scale transform prevents left and right clipping. The headline stays in normal scroll layout below the image.
 
 Room event subscriptions now use the room snapshot revision, which is the cursor expected by the room WebSocket. When the socket is unavailable, the room screen compares fresh room revisions so participant joins trigger a reload even when the queue has not changed. Accepting an invitation now also joins the participant roster in the same backend operation.

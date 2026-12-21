@@ -44,7 +44,6 @@
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test:session": "node --test tests/session.test.cjs"

@@ -7,13 +7,16 @@ import { fonts } from '../../../theme/fonts';
 import LoginFields from './LoginFields';
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../../state/AuthContext';
-import { registrationError } from '../../../api/registration';
+import { ApiError } from '../../../api/client';
+import { registrationError, resumeRegistration, type RegistrationChallenge } from '../../../api/registration';
 import { emailError, passwordError } from '../../auth/authValidation';
 
-export default function LoginForm({ onSignUp, onForgotPassword, initialEmail = '' }: { onSignUp: () => void; onForgotPassword: () => void; initialEmail?: string }) {
+export default function LoginForm({ onSignUp, onForgotPassword, initialEmail = '', onVerificationRequired }: { onVerificationRequired?: (challenge: RegistrationChallenge) => void; onSignUp: () => void; onForgotPassword: () => void; initialEmail?: string }) {
   const { login } = useAuth();
   const [credentials, setCredentials] = useState({ email: initialEmail, password: '' });
   const [error, setError] = useState('');
+  const [unverifiedEmail, setUnverifiedEmail] = useState('');
+  const [retryAt, setRetryAt] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const pending = useRef(false);
   const mounted = useRef(false);
@@ -26,13 +29,39 @@ export default function LoginForm({ onSignUp, onForgotPassword, initialEmail = '
     pending.current = true;
     setSubmitting(true);
     try { await login(credentials.email, credentials.password); }
-    catch (error) { if (mounted.current) setError(error instanceof Error && !(error.name === 'ApiError') ? error.message : registrationError(error)); }
+    catch (error) {
+      if (mounted.current) {
+        if (error instanceof ApiError && error.code === 'EMAIL_NOT_VERIFIED') {
+          setUnverifiedEmail(credentials.email.trim().toLowerCase());
+          setError('Verify your email to finish creating your account.');
+        } else setError(error instanceof Error && !(error.name === 'ApiError') ? error.message : registrationError(error));
+      }
+    }
     finally { pending.current = false; if (mounted.current) setSubmitting(false); }
+  }
+  async function continueVerification() {
+    if (pending.current || !unverifiedEmail || !onVerificationRequired) return;
+    if (Date.now() < retryAt) {
+      setError(`Please wait ${Math.ceil((retryAt - Date.now()) / 1000)} seconds before requesting another code.`);
+      return;
+    }
+    pending.current = true;
+    setSubmitting(true);
+    setError('');
+    try {
+      const challenge = await resumeRegistration(unverifiedEmail);
+      if (mounted.current) onVerificationRequired(challenge);
+    } catch (error) {
+      if (mounted.current) {
+        setError(registrationError(error));
+        if (error instanceof ApiError && error.retryAfterSeconds) setRetryAt(Date.now() + error.retryAfterSeconds * 1000);
+      }
+    } finally { pending.current = false; if (mounted.current) setSubmitting(false); }
   }
   return (
     <View style={styles.form}>
       <View pointerEvents={submitting ? 'none' : 'auto'}>
-        <LoginFields initialEmail={initialEmail} onChange={value => { setCredentials(value); setError(''); }} />
+        <LoginFields initialEmail={initialEmail} onChange={value => { setCredentials(value); setError(''); setUnverifiedEmail(''); }} />
         <Pressable disabled={submitting} onPress={onForgotPassword} accessibilityRole="button" style={styles.forgotButton}>
           <Text style={styles.forgotLabel}>Forgot password?</Text>
         </Pressable>
@@ -41,7 +70,9 @@ export default function LoginForm({ onSignUp, onForgotPassword, initialEmail = '
       {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
       <PrimaryButton label={submitting ? 'Signing in…' : 'Log in'} disabled={submitting} onPress={submit} />
 
-      {Platform.OS !== 'web' && <><View style={styles.divider}>
+      {!!unverifiedEmail && onVerificationRequired && <PrimaryButton label="Continue verification" disabled={submitting} onPress={continueVerification} />}
+
+      {Platform.OS !== 'web'  && <><View style={styles.divider}>
         <View style={styles.dividerLine} />
         <Text style={styles.dividerLabel}>or</Text>
         <View style={styles.dividerLine} />

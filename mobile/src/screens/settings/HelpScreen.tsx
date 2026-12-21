@@ -5,7 +5,7 @@ import { settingsStyles as baseStyles } from './settingsStyles';
 const topics = [
   ['About Cuevo', 'Choose what plays next and build playlists together. Cuevo combines cue/queue + vote.'],
   ['Join a room', 'Browse Rooms to open a public room, then choose Join. With an invitation, tap + and enter the six-character room code.'],
-  ['Suggest and vote', 'Suggest a song to the queue. You get one upvote or downvote per queued song and can change or withdraw it. Higher scores move songs earlier. Ties keep suggestion order, and the current song stays pinned.'],
+  ['Suggest and vote', 'Suggest a song to the queue. You get one upvote or downvote per queued song. With a vote selected, tapping either arrow clears it; tap again to vote in the new direction. Higher scores move songs earlier. Ties keep suggestion order, and the current song stays pinned.'],
   ['Host controls', 'The host starts, pauses and skips playback, and can remove songs. Queue order is decided by votes. When the queue finishes, the room stays open; more songs wait for the host to start again.'],
   ['Ended rooms', 'When the host ends a room, you can still view it. Joining, suggestions, votes and playback are closed.'],
   ['Collaborative playlists', 'Create a playlist from +, then add songs from the catalog. Owners can edit its name, description, visibility and who can change songs.'],

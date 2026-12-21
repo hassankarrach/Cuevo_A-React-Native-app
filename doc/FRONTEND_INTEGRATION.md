@@ -1,5 +1,16 @@
 # Frontend endpoint integration
 
+## Mobile votes and verification recovery — 2026-12-21
+
+With any room vote selected, pressing either arrow withdraws the vote; a subsequent press casts the new direction. Unverified password logins expose Continue verification, which requests a fresh challenge through `/auth/email/resend` and respects server cooldowns. Pending registration metadata persists in native SecureStore, scoped to the API URL, and restores the verification sheet after restart (expired challenges remain available for resend). Resends replace the saved challenge; verification and successful login clear it. No passwords/codes are persisted and no backend or assistant implementation changed. Storage failures leave login recovery available.
+
+Validation: mobile typecheck/lint, client regression suite, and focused recovery/vote tests. Real-device signup/restart/resend and two-account vote checks remain to be performed.
+
+## Dedicated browser client — 2026-12-21
+
+Expo platforms are restricted to iOS/Android; root `make` also launches the Next.js client on port 8082 with the local API URL. The existing backend origin configuration still applies. No backend files changed.
+
+
 ## Android notification test follow-up — 2026-12-10
 
 Mobile now shows new account-notification toasts in preview builds, with a summary from the authorized inbox. Playlist invitation responses say whether the actor accepted or declined, and the response card no longer repeats a bare status label. Typecheck, lint, and the notification contract tests pass. The phone's preview API URL is `http://10.32.97.148:8000`, while the backend WebSocket origin allowlist lacks that origin. The phone can load notifications through REST but may miss live account invalidations until a later refresh. Backend configuration and a two-device live retest remain with the teammate; no backend files were changed.

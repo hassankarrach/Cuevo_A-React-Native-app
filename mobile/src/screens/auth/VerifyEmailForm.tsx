@@ -6,7 +6,7 @@ import { ApiError } from '../../api/client';
 import AuthField from './AuthField';
 import { authFlowStyles as styles } from './authFlowStyles';
 
-export default function VerifyEmailForm({ challenge, onVerified }: { challenge: RegistrationChallenge; onVerified: () => void }) {
+export default function VerifyEmailForm({ challenge, onVerified, onChallengeChange, onVerificationComplete }: { challenge: RegistrationChallenge; onVerified: () => void; onChallengeChange?: (challenge: RegistrationChallenge) => void; onVerificationComplete?: () => void }) {
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [verified, setVerified] = useState(false);
@@ -34,6 +34,7 @@ export default function VerifyEmailForm({ challenge, onVerified }: { challenge: 
       const replacement = await resendRegistration(activeChallenge);
       if (mounted.current) {
         setActiveChallenge(replacement);
+        onChallengeChange?.(replacement);
         setCode('');
         setNotice('A new code has been requested. Check your inbox.');
       }
@@ -58,6 +59,7 @@ export default function VerifyEmailForm({ challenge, onVerified }: { challenge: 
     setSubmitting(true);
     try {
       await verifyRegistration(activeChallenge, code);
+      onVerificationComplete?.();
       if (mounted.current) { setCode(''); setVerified(true); }
     } catch (error) {
       if (mounted.current) setError(registrationError(error));

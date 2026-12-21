@@ -14,7 +14,7 @@ For a correction session, set up `backend/.env` using the [backend guide](backen
 make run
 ```
 
-The first run installs Python dependencies in `backend/.venv` and mobile dependencies if needed. It then starts PostgreSQL and Mailpit, applies database migrations, starts the API, and prints the Expo QR code. `make` automatically downloads the official `cloudflared` client into the ignored `.tools/` directory when it is missing (Linux/macOS; requires `curl`, no sudo). By default, `make` starts a temporary public API tunnel and Expo with `--tunnel`, so your phone can scan the QR code from another network. Keep the terminal open. For local Wi-Fi instead, use `make MODE=lan`; if the detected address is wrong, use `make MODE=lan API_HOST=192.168.x.x`. Press Ctrl+C to stop the API and Expo; Docker services remain available for the next run. For a phone outside the same network, follow the [tunnel setup](doc/PHYSICAL_PHONE_SCHOOL_SETUP.md).
+The Makefile handles setup, startup, and shutdown. npm downloads are cached in the ignored `.tools/npm-cache` directory to avoid filling the home-directory quota. The first run installs Python dependencies in `backend/.venv` and mobile/web dependencies if needed. It then starts PostgreSQL and Mailpit, applies database migrations, seeds demo data, starts the API and Next.js website at `http://localhost:8082`, and prints the mobile Expo QR code. Tunnel mode requires a manually installed `cloudflared` binary on your PATH or at `.tools/cloudflared`. If it is missing, `make` stops with an installation message; it does not download it. `make` always starts a temporary public API tunnel and Expo with `--tunnel`, so your phone can scan the QR code from another network. Keep the terminal open. Press Ctrl+C to stop Next.js, the API, the tunnel, and Expo; Docker services remain available for the next run. For a phone outside the same network, follow the [tunnel setup](doc/PHYSICAL_PHONE_SCHOOL_SETUP.md).
 
 Primary environment: MacBook Air M1 with Xcode and an iOS Simulator.
 
@@ -28,7 +28,7 @@ npm ci
 npm run start -- --localhost --max-workers 2
 ```
 
-Routes live in `mobile/src/app/`; UI implementations live in `mobile/src/screens/`. Optional browser preview: `npm run web`.
+Routes live in `mobile/src/app/`; UI implementations live in `mobile/src/screens/`. Expo targets Android/iOS only. The browser client is the separate Next.js app in `web/`, started by root `make` or `npm --prefix web run dev` (see [web setup](web/README.md)).
 
 Mac setup is complete; the current UI has been previewed in Expo Go on the iPhone 17 simulator (iOS 26.5). For Expo Go use `npm run start -- --localhost --max-workers 2`; `npm run ios` builds the native app. Press `i` in Metro to open the existing simulator. See the handoff before changing the simulator setup.
 

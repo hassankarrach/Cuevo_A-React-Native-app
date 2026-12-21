@@ -1,13 +1,14 @@
 import { Redirect, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import LottieView from 'lottie-react-native';
-import { useCallback, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { BlurTargetView } from 'expo-blur';
 import { Image, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import welcomeAnimation from '../../../assets/animations/cuevo-welcome.json';
 import type { RegistrationChallenge } from '../../api/registration';
+import { loadPendingRegistration, savePendingRegistration } from '../../storage/pendingRegistration';
 import { useAuth } from '../../state/AuthContext';
 import AuthModal from '../auth/AuthModal';
 import ForgotPasswordForm from '../auth/ForgotPasswordForm';
@@ -36,6 +37,26 @@ export default function WelcomeScreen() {
   const [authMode, setAuthMode] = useState<'login' | 'signup' | 'verify' | 'profile' | 'forgot' | 'reset' | 'notifications' | null>(account && !account.profileCompleted ? 'profile' : null);
   const [registration, setRegistration] = useState<RegistrationChallenge | null>(null);
   const [loginEmail, setLoginEmail] = useState('');
+  const [registrationVerified, setRegistrationVerified] = useState(false);
+  const [restoringRegistration, setRestoringRegistration] = useState(true);
+  useEffect(() => {
+    let active = true;
+    const restore = account ? savePendingRegistration(null).then(() => null) : loadPendingRegistration();
+    void restore.then(challenge => {
+      if (!active) return;
+      setRegistration(challenge);
+      if (challenge) setAuthMode('verify');
+      else if (account && !account.profileCompleted) setAuthMode('profile');
+    }).catch(() => undefined).finally(() => { if (active) setRestoringRegistration(false); });
+    return () => { active = false; };
+  }, [account]);
+  function continueVerification(challenge: RegistrationChallenge) {
+    setRegistrationVerified(false);
+    setRegistration(challenge);
+    void savePendingRegistration(challenge).catch(() => undefined);
+    setAuthMode('verify');
+  }
+
   const [resetChallenge, setResetChallenge] = useState({ email: '', resendAt: 0 });
   const titles = { login: 'Log in', signup: 'Create an account', verify: 'Verify your email', profile: 'Your profile', forgot: 'Forgot password', reset: 'Reset password', notifications: 'Stay in the loop' };
   const finishAccountSetup = useCallback(() => {
@@ -45,9 +66,12 @@ export default function WelcomeScreen() {
     if (authMode === 'notifications') { setAuthMode('profile'); return; }
     if (authMode === 'forgot') setAuthMode('login');
     else if (authMode === 'reset') setAuthMode('forgot');
-    else if (authMode === 'verify' || authMode === 'profile') setAuthMode('signup');
+    else if (authMode === 'verify') { setLoginEmail(registration?.email ?? ''); if (registrationVerified) setRegistration(null); setAuthMode('login'); }
+    else if (authMode === 'profile') setAuthMode('signup');
     else setAuthMode(null);
   }
+
+  if (restoringRegistration) return null;
 
   if (account?.profileCompleted && authMode !== 'profile' && authMode !== 'notifications') return <Redirect href="/home" />;
 
@@ -91,11 +115,11 @@ export default function WelcomeScreen() {
       <AuthModal visible={authMode !== null} scrollEnabled
         progress={authMode === 'verify' ? 33 : authMode === 'profile' ? 67 : authMode === 'notifications' ? 100 : undefined}
         title={authMode ? titles[authMode] : ''}
-        onClose={() => setAuthMode(null)}
+        onClose={() => { if (registrationVerified) setRegistration(null); setAuthMode(null); }}
         onBack={goBack}>
-        {authMode === 'login' && <LoginForm initialEmail={loginEmail} onSignUp={() => setAuthMode('signup')} onForgotPassword={() => setAuthMode('forgot')} />}
-        {authMode === 'signup' && <SignUpForm initialEmail={registration?.email} onLogin={() => setAuthMode('login')} onContinue={challenge => { setRegistration(challenge); setAuthMode('verify'); }} />}
-        {authMode === 'verify' && registration && <VerifyEmailForm key={registration.challengeId} challenge={registration} onVerified={() => { setLoginEmail(registration.email); setRegistration(null); setAuthMode('login'); }} />}
+        {authMode === 'login' && <LoginForm onVerificationRequired={continueVerification} initialEmail={loginEmail} onSignUp={() => setAuthMode('signup')} onForgotPassword={() => setAuthMode('forgot')} />}
+        {authMode === 'signup' && <SignUpForm initialEmail={registration?.email} onLogin={() => setAuthMode('login')} onContinue={continueVerification} />}
+        {authMode === 'verify' && registration && <VerifyEmailForm challenge={registration} onChallengeChange={challenge => { setRegistration(challenge); void savePendingRegistration(challenge).catch(() => undefined); }} onVerificationComplete={() => { setRegistrationVerified(true); void savePendingRegistration(null).catch(() => undefined); }} onVerified={() => { setLoginEmail(registration.email); setRegistration(null); setAuthMode('login'); }} />}
         {authMode === 'forgot' && <ForgotPasswordForm initialEmail={resetChallenge.email} resendAt={resetChallenge.resendAt} onRequested={(email, resendAt) => setResetChallenge({ email, resendAt })} onLogin={() => setAuthMode('login')} onReset={() => setAuthMode('reset')} />}
         {authMode === 'reset' && <ResetPasswordForm email={resetChallenge.email} resendAt={resetChallenge.resendAt} onRequested={(email, resendAt) => setResetChallenge({ email, resendAt })} onLogin={() => { setLoginEmail(resetChallenge.email); setResetChallenge({ email: '', resendAt: 0 }); setAuthMode('login'); }} />}
         {authMode === 'profile' && <ProfileForm onExplore={() => { if (web) router.replace('/home'); else setAuthMode('notifications'); }} />}

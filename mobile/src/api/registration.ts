@@ -29,16 +29,22 @@ export async function registerAccount(email: string, password: string): Promise<
   };
 }
 
-export async function resendRegistration(challenge: RegistrationChallenge): Promise<RegistrationChallenge> {
+export async function resumeRegistration(email: string): Promise<RegistrationChallenge> {
+  email = email.trim().toLowerCase();
   const data = await apiRequest('/api/v1/auth/email/resend', {
-    method: 'POST', body: { email: challenge.email },
+    method: 'POST', body: { email },
   });
   if (!object(data) || data.accepted !== true || typeof data.challengeId !== 'string' || !data.challengeId
     || typeof data.expiresAt !== 'string' || !Number.isFinite(Date.parse(data.expiresAt))
     || typeof data.resendAvailableAt !== 'string' || !Number.isFinite(Date.parse(data.resendAvailableAt))) {
     throw new ApiError('The service returned an unexpected resend response.', 'INVALID_RESPONSE', 202);
   }
-  return { ...challenge, challengeId: data.challengeId, expiresAt: data.expiresAt, resendAvailableAt: data.resendAvailableAt };
+  return { email, maskedEmail: email, challengeId: data.challengeId, expiresAt: data.expiresAt, resendAvailableAt: data.resendAvailableAt };
+}
+
+export async function resendRegistration(challenge: RegistrationChallenge): Promise<RegistrationChallenge> {
+  const replacement = await resumeRegistration(challenge.email);
+  return { ...replacement, maskedEmail: challenge.maskedEmail };
 }
 
 export async function verifyRegistration(challenge: RegistrationChallenge, code: string): Promise<void> {

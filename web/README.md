@@ -2,7 +2,9 @@
 
 Standalone Next.js Pages Router client with a responsive Home, Rooms, and Playlists. The Expo app supplies Cuevo’s brand, artwork, and shared API adapters. Browser layouts, navigation, and components live here in `web/`.
 
-From this directory, install the locked dependencies and launch the local Mac preview.
+Running `make` at the repository root starts this Next.js client at `http://localhost:8082` alongside the mobile server and API. The browser client uses the local API at `http://127.0.0.1:8000`; the phone uses the tunnel API URL. Expo supports Android/iOS only; this is the dedicated browser client.
+
+To start this client separately, install the locked dependencies and launch the local preview.
 
 ```sh
 npm ci
