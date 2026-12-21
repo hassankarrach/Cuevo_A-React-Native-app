@@ -2,8 +2,9 @@
 
 PYTHON ?= python3
 VENV ?= backend/.venv
+CLOUDFLARED_DIR ?= /goinfre/$(USER)/bin
 
-export PYTHON VENV
+export PYTHON VENV CLOUDFLARED_DIR
 
 # Keep npm downloads off the quota-limited home filesystem.
 export npm_config_cache := $(CURDIR)/.tools/npm-cache
@@ -15,16 +16,66 @@ fail() {
     exit 1
 }
 
+check_env() {
+    if ! test -f backend/.env; then
+        fail 'Missing backend/.env. Set it up first by running: cp backend/.env.example backend/.env — then add your secrets manually before rerunning make.'
+    fi
+}
+
 require_command() {
     command -v "$$1" >/dev/null || fail "$$1 is required."
 }
 
 find_cloudflared() {
     cloudflared_bin=$$(command -v cloudflared || true)
+    if test -z "$$cloudflared_bin" && test -x "$$CLOUDFLARED_DIR/cloudflared"; then
+        cloudflared_bin="$$CLOUDFLARED_DIR/cloudflared"
+    fi
     if test -z "$$cloudflared_bin" && test -x "$$PWD/.tools/cloudflared"; then
         cloudflared_bin="$$PWD/.tools/cloudflared"
     fi
-    test -n "$$cloudflared_bin" || fail 'cloudflared is not installed. Install it manually on PATH (or at .tools/cloudflared), then rerun make.'
+    if test -z "$$cloudflared_bin"; then
+        echo "Installing cloudflared into $$CLOUDFLARED_DIR..."
+        mkdir -p "$$CLOUDFLARED_DIR"
+        os=$$(uname -s)
+        arch=$$(uname -m)
+        case "$$os/$$arch" in
+            Linux/x86_64|Linux/amd64) url='https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64' ;;
+            Linux/aarch64|Linux/arm64) url='https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64' ;;
+            Darwin/x86_64) url='https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-amd64.tgz' ;;
+            Darwin/arm64) url='https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-arm64.tgz' ;;
+            *) fail "Unsupported OS/architecture: $$os/$$arch" ;;
+        esac
+        tmp_dl=$$(mktemp "$$CLOUDFLARED_DIR/cloudflared.XXXXXX")
+        if command -v curl >/dev/null 2>&1; then
+            curl -fsSL "$$url" -o "$$tmp_dl" || { rm -f "$$tmp_dl"; fail 'Failed to download cloudflared.'; }
+        elif command -v wget >/dev/null 2>&1; then
+            wget -qO "$$tmp_dl" "$$url" || { rm -f "$$tmp_dl"; fail 'Failed to download cloudflared.'; }
+        else
+            rm -f "$$tmp_dl"
+            fail 'curl or wget is required to download cloudflared.'
+        fi
+        case "$$url" in
+            *.tgz)
+                tar -xzf "$$tmp_dl" -C "$$CLOUDFLARED_DIR" cloudflared || { rm -f "$$tmp_dl"; fail 'Failed to extract cloudflared.'; }
+                rm -f "$$tmp_dl"
+                ;;
+            *)
+                mv "$$tmp_dl" "$$CLOUDFLARED_DIR/cloudflared"
+                ;;
+        esac
+        chmod +x "$$CLOUDFLARED_DIR/cloudflared"
+        cloudflared_bin="$$CLOUDFLARED_DIR/cloudflared"
+    fi
+
+    case ":$$PATH:" in
+        *":$$CLOUDFLARED_DIR:"*) ;;
+        *) export PATH="$$CLOUDFLARED_DIR:$$PATH" ;;
+    esac
+
+    if test -n "$${HOME:-}" && { ! test -f "$$HOME/.zshrc" || ! grep -Fq "$$CLOUDFLARED_DIR" "$$HOME/.zshrc"; }; then
+        printf '\n# Added by cuevo Makefile\nexport PATH="%s:$$PATH"\n' "$$CLOUDFLARED_DIR" >> "$$HOME/.zshrc"
+    fi
 }
 
 install_dependencies() {
@@ -86,6 +137,7 @@ start_tunnel() {
     fi
 }
 
+check_env
 require_command docker
 require_command npm
 require_command node
@@ -118,3 +170,4 @@ export CUEVO_RUN_SCRIPT
 # Start the API tunnel, Next.js, and the mobile server in tunnel mode.
 run:
 	@sh -eu -c "$$CUEVO_RUN_SCRIPT"
+
