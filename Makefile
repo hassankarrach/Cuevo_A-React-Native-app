@@ -9,6 +9,10 @@ export PYTHON VENV CLOUDFLARED_DIR
 # Keep npm downloads off the quota-limited home filesystem.
 export npm_config_cache := $(CURDIR)/.tools/npm-cache
 
+# Keep Metro's cache in the repository's writable tool directory. Some shared
+# environments leave stale, inaccessible entries under the system /tmp.
+export TMPDIR := $(CURDIR)/.tools/tmp
+
 # Keep shell newlines without requiring .ONESHELL (older macOS make lacks it).
 define CUEVO_RUN_SCRIPT
 fail() {
@@ -169,5 +173,6 @@ export CUEVO_RUN_SCRIPT
 
 # Start the API tunnel, Next.js, and the mobile server in tunnel mode.
 run:
+	@mkdir -p "$(TMPDIR)"
 	@sh -eu -c "$$CUEVO_RUN_SCRIPT"
 
