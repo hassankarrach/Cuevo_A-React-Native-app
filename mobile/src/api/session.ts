@@ -38,7 +38,7 @@ export class SessionManager {
   private queue: Promise<unknown> = Promise.resolve();
   private listeners = new Set<() => void>();
   private snapshot: AuthSnapshot = { account: null, loading: true, error: null };
-  constructor(private storage: Storage, private apiUrl: string, private request: Request = apiRequest) {}
+  constructor(private storage: Storage, private apiUrl: string, private request: Request = apiRequest) { }
   getSnapshot = () => this.snapshot;
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   private publish(loading = false, error: string | null = null) {
