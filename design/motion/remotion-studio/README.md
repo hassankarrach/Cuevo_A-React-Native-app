@@ -1,5 +1,7 @@
 # Cuevo Remotion preview
 
+Current narration: [approved demo opening](../../../doc/CUEVO_DEMO_SCRIPT.md). Creative decisions: [demo handoff](../../../doc/CUEVO_DEMO_VIDEO_HANDOFF.md). These existing motion studies predate the approved opening; they are not the current storyboard. Work remains script-only until Hassan requests production.
+
 Isolated from the mobile application. No backend or mobile dependencies are changed.
 
 Run `npm ci`, then `npm start`. Open http://localhost:4174/Reference-Phone-Opening.

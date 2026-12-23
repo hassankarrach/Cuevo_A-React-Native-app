@@ -1,6 +1,48 @@
 # Cuevo Demo Video Handoff
 
-2 December 2026
+Updated: 23 December 2026.
+
+## Approved script — read first
+
+[The demo script](CUEVO_DEMO_SCRIPT.md) is the authoritative narration file. Hassan approved its current opening on 23 December. It supersedes the earlier hook and narration drafts in this document. The latest complete continuation is now saved in that file, including the core music feature, a brief visual walkthrough, Higgsfield MCP and the intended Astra 6.3/Remotion workflow. Final narration is still being refined; script development only. The Settings example requires the deferred feature to be implemented and verified before a real demo.
+
+## Agreed decisions — current source of truth
+
+- Format: a short motion graphics story explaining how Hassan built Cuevo, with technical planning, implementation decisions and selected tool-assisted work.
+- Purpose: explain the build process. App screens demonstrate the work; this is not an app advertisement or feature tour.
+- Length: keep it as short as possible so viewers finish. The original 30–45 second target is not met by the expanded full draft, which is roughly 2–2.5 minutes. Review pacing and cuts with Hassan rather than silently shortening the approved opening.
+- Opening approved: use the exact wording in [the demo script](CUEVO_DEMO_SCRIPT.md#opening--approved). It explains the request-shaped interface, returns to normal mode to show the same components, states Hassan’s design perspective, and introduces his first React Native app.
+- Ownership: Hassan built the frontend and client integration; his teammate built the backend. Center Hassan's engineering and creative decisions.
+- AI: explain specific assistance, particularly planning and MCP-assisted assets. Do not frame a model as having built the whole app or use the rejected model-led hook.
+- UI section: focus on **AI mode** when we reach that part. Hassan will refine this emphasis and what to show as the script progresses; do not invent its scope or implementation now.
+- Cartoon promotional clips: show briefly within the asset-creation segment as examples of AI-assisted production. They are supporting material, not the video's main storytelling device.
+- Production status: SCRIPT ONLY. Do not edit scenes, generate motion graphics or export video until Hassan explicitly asks to move into production. The mistakenly generated opening artifacts were removed.
+
+## Agreed five-part structure
+
+1. **The opening:** the approved interface concept and app introduction in the script file, with matching normal-mode and AI-mode examples.
+2. **Planning the build:** how Hassan broke down the project, chose the structure and used AI to help organize the plan.
+3. **Building the frontend:** implementation work and one interesting technical decision; include the AI mode emphasis in the UI portion, with details to be refined together.
+4. **Creating assets with AI and MCP:** how Hassan directed and refined artwork and animations, plus a brief look at the cartoon promotional clips. Tie each verified tool to a concrete action and result.
+5. **Making this demo:** explain how the build process became the motion graphics video the viewer is watching.
+
+Give most of the time to implementation and concrete tool-assisted work. Keep the hook, planning and ending brief. Refine each section incrementally with Hassan; the structure is agreed, the full narration is not.
+
+## Current opening and continuation
+
+Use [the approved opening and latest full continuation](CUEVO_DEMO_SCRIPT.md). Do not reuse superseded opening drafts. The opening's visual notes record the return from AI mode to normal mode and the settings implementation dependency.
+
+The full continuation now briefly explains collaborative music, accompanies a visual walkthrough of multiple views without listing pages, and moves into planning, frontend implementation, MCP assets and demo production. It credits Lottie Creator MCP and, as specified by Hassan, Higgsfield MCP for the cartoon clips. The intended demo production credit is Astra 6.3 with Remotion. Resume by reviewing this draft with Hassan; the earlier generic React-learning paragraph was not selected.
+
+## Evidence and references still to confirm
+
+- Recover the full MCP inventory from the Mac session, each tool's actual contribution, and visible before/after evidence. Lottie Creator use is documented; the earlier gradient-through-MCP claim needs verification.
+- Hassan identified Higgsfield MCP for the cartoon clips. Choose the actual in-app and demo excerpts and match them to that contribution.
+- OpenDesign (https://open-design.ai/) is the reference platform Hassan recalled from the Mac session. Its local installation and actual use for this edit are not verified. Keep reference platforms distinct from MCP integrations and rendering tools.
+- Intended demo workflow: Astra 6.3 with Remotion, as requested by Hassan. Existing studies are reusable material; production has not started and still requires a new request.
+- Refine the AI mode/UI segment with Hassan before writing detailed claims or narration about it.
+
+## Earlier direction — retained for historical context
 
 The LinkedIn demo is a first-person walkthrough of how Hassan built the frontend for his first mobile app as part of a 1337 School project. Use Cuevo’s screens to show the techniques and tools in context. Keep the delivery direct and matter-of-fact. Describe the decisions and show the results so viewers can form their own opinion.
 

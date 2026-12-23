@@ -2,6 +2,14 @@
 
 ## Resume here
 
+### Demo script checkpoint — 23 December
+
+Current task: refine narration only. The exact approved opening is in [CUEVO_DEMO_SCRIPT.md](CUEVO_DEMO_SCRIPT.md); use that file for narration and [the demo handoff](CUEVO_DEMO_VIDEO_HANDOFF.md) for decisions. The latest complete continuation is saved there: core music functionality, a brief visual walkthrough, frontend decisions, Lottie Creator MCP, Higgsfield MCP cartoon assets, and the intended Astra 6.3/Remotion demo workflow. Wording after the approved opening remains a working draft. Resume by reviewing and refining the full script with Hassan. Do not begin video editing or implementation without a new request. The opening includes a planned Settings editor in AI view, linked below; script approval does not mean the feature is complete.
+
+### Priority idea saved on 23 December — AI view settings
+
+Hassan wants AI chat to render the actual editable Settings section relevant to a request, using the same components and behavior as the normal Settings page. This is deferred implementation, not a completed feature. Remind him when resuming AI-view work or finalizing the demo's AI claims. Read [the feature follow-up](AI_VIEW_SETTINGS_FOLLOWUP.md). The active task is script development; do not begin implementation or video editing from this reminder.
+
 ### Room testing checkpoint
 
 The user confirmed upvoting and music playback. Advanced three-account room QA is deferred to a future agent. The [room socket QA handoff](ROOM_SOCKET_QA.md) records the remaining checks and the friend-discovery dependency. The simulator, Metro, Next.js, API, PostgreSQL and Mailpit were stopped after this session.
